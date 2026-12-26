@@ -43,6 +43,9 @@ export type NativeSubmenu = Extract<NativeNode, { kind: "submenu" }>;
 const SEP: NativeNode = { kind: "sep" };
 const system = (item: PredefinedName, text?: string): NativeNode => ({ kind: "system", item, ...(text ? { text } : {}) });
 
+/** A single & in a menu item's text is taken for a keyboard mark and dropped ("R&D" shows as "RD"); two show as one. */
+export const shownText = (text: string) => text.replace(/&/g, "&&");
+
 /** a separator not first, not last and not twice in a row (hidden items can leave them stranded) */
 function tidy(items: NativeNode[]): NativeNode[] {
   const out: NativeNode[] = [];

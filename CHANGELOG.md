@@ -19,6 +19,12 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Realistic pictures and films through your assistant.** One connected to SketchCraft can now use RenderCraft too: show the
   model there, or make a picture or a film of it, without a second connection. It asks you before the first
   use. RenderCraft has to be installed. (Refs #990)
+- **Three landscapes around your model.** In Environments, choose Coast, Countryside or Mountains for a horizon in the view
+  and in renders. They are only for looking at: nothing is added to the model. Thanks to rsiqueira. (#986)
+- **Skies you make yourself.** In Render, under More settings, open Procedural sky: start with Blue hour or Few clouds, then
+  set the clouds, stars, colours and brightness. It lights the model too. Thanks to rsiqueira. (#989)
+- **Pines and garden plants with real foliage in renders** (experimental). A plant's needles and leaves are drawn when
+  they are needed, so the model stays small. Thanks to rsiqueira. (#987)
 - **Lamp brightness in lumens and colour temperature in kelvin.** In Materials, choose Lamp and a material to light a
   native render. Start with 800 lm at 2700 K, or restore the original finish. Faces with the same material share the light output.
 
@@ -37,6 +43,13 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Undo keeps to its memory limit.** Big models could take three times as much, and what was inside components didn't count
   at all. A big model now keeps fewer steps: the last 10, unless even those would take too much memory.
 - **An OBJ import says when material files were too big to read,** and which ones, instead of leaving their colors out quietly.
+- **A name with an & shows whole in the Mac's menus.** Open Recent listed "R&D" as "RD". (Refs #927)
+- **LayOut pages with big pictures take far less memory.** Each picture is kept at the size the page can show. (Refs #927)
+- **A 3MF with a colour for every triangle no longer makes hundreds of thousands of materials.** The first 10,000 colours stay
+  exact; the rest are rounded to a close one. (Refs #927)
+- **What a crash left beside a model is cleaned up.** Saving removes half-written copies of the same file that are over a day
+  old. (Refs #927)
+- **The SketchUp import report counts section planes right** when a file has very many of them. (Refs #927)
 - **Two maps open at once** no longer leave blank squares in each other. (Refs #927)
 - **Live link sends changes made by an assistant or another program too.** It only noticed the ones made in the window.
   (Refs #992)

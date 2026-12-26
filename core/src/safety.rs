@@ -30,11 +30,8 @@ pub fn read_own_small(path: &Path, max: u64) -> std::io::Result<String> {
     if plain_file(path).is_none_or(|m| m.len() > max) {
         return Err(absent());
     }
-    let f = std::fs::File::open(path)?;
-    // the name could be swapped between the check and the open: check what was opened too
-    if !f.metadata()?.is_file() {
-        return Err(absent());
-    }
+    // the name could be swapped between the check and the open: opened without waiting on a pipe, and checked again
+    let f = open_regular(path).map_err(|_| absent())?;
     let mut s = String::new();
     f.take(max).read_to_string(&mut s)?;
     Ok(s)
@@ -271,6 +268,44 @@ pub fn sweep_stale(base: &Path, prefixes: &[&str], older_than: std::time::Durati
         }
         let old = meta.modified().ok().and_then(|t| now.duration_since(t).ok()).is_some_and(|age| age >= older_than);
         if old && std::fs::remove_dir_all(e.path()).is_ok() {
+            gone += 1;
+        }
+    }
+    gone
+}
+
+/// After a model was saved at `path`: remove what saves of the same file that were cut short (a crash, a power cut) left
+/// beside it, `.<name>.tmp-<n>-<n>`, a day old or more. Only plain files named exactly so, and only once in a row for
+/// one file, so saving often doesn't read the folder each time. Returns how many went.
+pub fn sweep_unfinished_saves(path: &Path) -> usize {
+    static LAST: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+    // a link was written through: the leftovers are beside what it points at
+    let Ok(path) = std::fs::canonicalize(path) else { return 0 };
+    {
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if last.as_ref() == Some(&path) {
+            return 0;
+        }
+        *last = Some(path.clone());
+    }
+    sweep_unfinished(&path, std::time::Duration::from_secs(24 * 3600))
+}
+
+fn sweep_unfinished(path: &Path, older_than: std::time::Duration) -> usize {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else { return 0 };
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    let start = format!(".{}.tmp-", name.to_string_lossy());
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let now = crate::clock::system_now();
+    let mut gone = 0;
+    for e in entries.flatten() {
+        let found = e.file_name();
+        if !found.to_str().and_then(|n| n.strip_prefix(&start)).and_then(|n| n.split_once('-')).is_some_and(|(a, b)| number(a) && number(b)) {
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(e.path()) else { continue };
+        let old = meta.is_file() && meta.modified().ok().and_then(|t| now.duration_since(t).ok()).is_some_and(|age| age >= older_than);
+        if old && std::fs::remove_file(e.path()).is_ok() {
             gone += 1;
         }
     }
@@ -594,18 +629,17 @@ pub fn write_atomic(path: impl AsRef<Path>, bytes: &[u8]) -> std::io::Result<()>
 /// Write one of the program's own side files (an index, a note, a backup copy) so the NAME is replaced and a link at it
 /// is never followed. `write_atomic` writes through a link when the person is the caller, which is right for the model
 /// they chose to save but wrong for a hidden file whose name a hostile folder (an unzipped archive, a shared drive)
-/// can predict and plant as a link to something else. A link there is removed (the link, not its target) first.
+/// can predict and plant as a link to something else. The rename at the end replaces whatever holds the name, a link
+/// included (the link, not its target), so one put there at any moment is never written through.
 /// A folder or other non-file at the name is refused.
 pub fn write_atomic_own(path: impl AsRef<Path>, bytes: &[u8]) -> std::io::Result<()> {
     let path = path.as_ref();
     if let Ok(m) = std::fs::symlink_metadata(path) {
-        if m.file_type().is_symlink() {
-            std::fs::remove_file(path)?;
-        } else if !m.is_file() {
+        if !m.is_file() && !m.file_type().is_symlink() {
             return Err(std::io::Error::other(format!("{} is not a plain file", path.display())));
         }
     }
-    write_atomic(path, bytes)
+    write_beside(path, bytes, || true).map(|_| ())
 }
 
 /// `write_atomic`, but `guard` is asked as the very last step before the rename: false leaves the old file as it was.
@@ -624,6 +658,11 @@ pub fn write_atomic_guarded(path: impl AsRef<Path>, bytes: &[u8], guard: impl Fn
     } else {
         path
     };
+    write_beside(path, bytes, guard)
+}
+
+/// Write a new file beside `path` and rename it over that name. Nothing here follows a link at the name.
+fn write_beside(path: &Path, bytes: &[u8], guard: impl FnOnce() -> bool) -> std::io::Result<Written> {
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
     let tmp = dir.join(format!(".{name}.tmp-{}-{}", crate::par::process_id(), TMP_N.fetch_add(1, Ordering::Relaxed)));
@@ -635,7 +674,7 @@ pub fn write_atomic_guarded(path: impl AsRef<Path>, bytes: &[u8], guard: impl Fn
         // the stamp is taken once the file is closed (Windows settles its last-write time only then)
         let stamp = std::fs::metadata(&tmp).ok().map(|m| FileStamp { sig: sig_of_bytes(bytes), ..stamp_of(&m) });
         // the replacement keeps the mode the person gave the old file
-        if let Ok(old) = std::fs::metadata(path) {
+        if let Some(old) = std::fs::symlink_metadata(path).ok().filter(|m| m.is_file()) {
             std::fs::set_permissions(&tmp, old.permissions()).ok();
         }
         if !guard() {
@@ -736,7 +775,30 @@ mod tests {
             write_atomic(&link, b"four").unwrap();
             assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
             assert_eq!(std::fs::read(&f).unwrap(), b"four");
+            // the program's own files take the name instead, and don't take the mode of what the link pointed at
+            write_atomic_own(&link, b"five").unwrap();
+            let m = std::fs::symlink_metadata(&link).unwrap();
+            assert!(m.is_file() && m.permissions().mode() & 0o777 != 0o640, "{:o}", m.permissions().mode());
+            assert_eq!((std::fs::read(&link).unwrap(), std::fs::read(&f).unwrap()), (b"five".to_vec(), b"four".to_vec()));
+            assert!(write_atomic_own(d.path(), b"x").is_err(), "a folder is refused");
         }
+    }
+
+    /// Only what a save of this very file left goes, and only when it is old.
+    #[test]
+    fn saves_cut_short_are_swept_and_nothing_else() {
+        let d = TempDir::new("sc-unfinished").unwrap();
+        let doc = d.path().join("house.sketchcraft");
+        let gone = [".house.sketchcraft.tmp-12-0", ".house.sketchcraft.tmp-9999-41"];
+        let kept = ["house.sketchcraft", ".house.sketchcraft.tmp-", ".house.sketchcraft.tmp-12", ".house.sketchcraft.tmp-a-1", ".house.sketchcraft.tmp-1-2-3", ".other.sketchcraft.tmp-12-0", "house.sketchcraft.tmp-12-0"];
+        for n in gone.iter().chain(&kept) {
+            std::fs::write(d.path().join(n), b"x").unwrap();
+        }
+        std::fs::create_dir(d.path().join(".house.sketchcraft.tmp-5-5")).unwrap();
+        assert_eq!(sweep_unfinished(&doc, std::time::Duration::from_secs(3600)), 0, "a save going on now is left alone");
+        assert_eq!(sweep_unfinished(&doc, std::time::Duration::ZERO), gone.len());
+        assert!(gone.iter().all(|n| !d.path().join(n).exists()) && kept.iter().all(|n| d.path().join(n).exists()));
+        assert!(d.path().join(".house.sketchcraft.tmp-5-5").is_dir());
     }
 
     #[test]

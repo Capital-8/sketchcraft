@@ -121,6 +121,26 @@ fn a_picture_turned_a_little_is_see_through_past_its_corners() {
     assert_eq!((alpha[0], alpha[((h / 2) * w + w / 2) as usize]), (0, 255));
 }
 
+/// A picture far bigger than its place on the page is held at what the page can show (12 pixels a millimetre), standing
+/// straight or turned, and still looks the same.
+#[test]
+fn a_big_picture_is_held_at_the_size_the_page_shows() {
+    let big = image::RgbImage::from_fn(3000, 3000, |x, y| image::Rgb(if x < 1500 { [255, 0, 0] } else if y < 1500 { [0, 255, 0] } else { [0, 0, 255] }));
+    let mut png = Vec::new();
+    big.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    // 2 inches: 50.8 mm, so 610 pixels
+    for turn in ["", r#"<e:affineTransform m11="-1" m12="0" m21="0" m22="-1" tx="4" ty="4"/>"#] {
+        let mut e = Engine::new();
+        let r = import(&mut e, &pkg(&image_at("i", 1.0, turn), &["i"], 1, Some(&png)), json!({"replace": true}));
+        assert_eq!(r["ok"], true, "{r}");
+        let im = drawn(&e).into_iter().find_map(|p| if let Prim::Image(i) = p { Some(i) } else { None }).unwrap();
+        let (w, h) = im.rgb.dimensions();
+        assert!((609..=611).contains(&w) && (609..=611).contains(&h), "{w} x {h}");
+        let at = |x: u32, y: u32| if turn.is_empty() { im.rgb.get_pixel(x, y).0 } else { im.rgb.get_pixel(w - 1 - x, h - 1 - y).0 };
+        assert_eq!([at(100, 100), at(500, 100), at(500, 500)], [[255, 0, 0], [0, 255, 0], [0, 0, 255]]);
+    }
+}
+
 #[test]
 fn many_big_turned_pictures_stay_within_the_pages_pixels() {
     let mut e = Engine::new();

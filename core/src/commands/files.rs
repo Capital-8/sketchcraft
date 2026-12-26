@@ -536,7 +536,10 @@ fn save_checked(path: &std::path::Path, bytes: &[u8], want: Expect) -> Result<Op
         expected
     })?;
     match written {
-        Written::Done(s) => Ok(crate::safety::written_version(s, bytes)),
+        Written::Done(s) => {
+            crate::safety::sweep_unfinished_saves(path);
+            Ok(crate::safety::written_version(s, bytes))
+        }
         Written::Refused => Err(late.unwrap_or_else(|| anyhow::anyhow!("{} was not saved", path.display()))),
     }
 }

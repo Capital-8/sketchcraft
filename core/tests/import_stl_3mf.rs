@@ -277,9 +277,15 @@ fn a_3mf_with_very_many_colours_imports_quickly() {
         s += &format!(r#"<triangle v1="0" v2="1" v3="{}" pid="9" p1="{i}"/>"#, 2 + (i % 2));
     }
     s += r#"</triangles></mesh></object></resources><build><item objectid="1"/></build></model>"#;
-    let (r, secs) = import_3mf_data(&s);
+    let t = std::time::Instant::now();
+    let (e, r) = import_file(&zip3mf(&s), "colours.3mf", json!({}));
+    let secs = t.elapsed().as_secs_f64();
     assert_eq!(r["ok"], true, "{r}");
     assert!(secs < 20.0, "took {secs}s");
+    // each colour is a material: the first ten thousand as they are, the rest rounded to 16 steps a channel
+    let n = e.model.materials.len();
+    assert!((10_000..=10_000 + 4_096 + 1).contains(&n), "{n} materials");
+    assert!(e.model.materials.contains_key("mesh:000001"));
 }
 
 #[test]
