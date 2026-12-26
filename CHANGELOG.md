@@ -34,6 +34,8 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Quicker edits in big imported models.** In a model with something hidden or with pictures on its faces, as most SketchUp
   files have, every edit sent the whole model to the view again. Now only what changed is sent, and a new line is drawn
   without building the rest again. (Refs #978)
+- **Big models with repeated components open faster when something in them is hidden.** One hidden face made the view load
+  every copy by itself. Thanks to rsiqueira. (#1002)
 - **Faster scene changes.** Saving a camera or recalling a view with unchanged model settings now keeps the drawing in memory. Recalling a scene applies its section cut once.
 - **Blueprint trace reads scans far better.** On our test scans it now finds every staircase (it found about one in three),
   almost every door it reports is a door, and it sees more of the windows. Outside walls thicker than about 27 cm are found,

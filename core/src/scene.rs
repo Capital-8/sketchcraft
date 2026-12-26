@@ -814,9 +814,14 @@ impl IGroup {
 /// no Dynamic Component attributes, not face-me, and (when tags have line styles) untagged. A component is when what
 /// it draws is plain: no pictures, painted vertices or unwrapped faces, no line weights of its own, and it has
 /// triangles. Anything else stays in the flat lists, so the scene holds it as it always did. Hidden Geometry gets
-/// its lines separately from the full model in `ghost_edges`, independent of which placements are instanced.
+/// its lines separately from the full model in `ghost_edges`, independent of which placements are instanced. With
+/// something hidden, as in most imported files, nothing is instanced while an edit can still be sent on its own (#978): an
+/// instanced scene is sent whole after every edit.
 fn plan_instancing(root: &Model) -> Option<(std::collections::HashSet<u32>, Vec<IGroup>)> {
     use std::collections::{BTreeMap, HashSet};
+    if any_hidden(root) && delta_model_ok(root) {
+        return None;
+    }
     let mut by_def: BTreeMap<u32, Vec<(u32, glam::DMat4)>> = BTreeMap::new();
     for (id, inst) in &root.instances {
         let Some(def) = root.definitions.get(&inst.def) else { continue };
@@ -1594,8 +1599,11 @@ mod instancing_tests {
     #[test]
     fn hiding_geometry_keeps_visible_copies_instanced() {
         let mut m = crate::bigfix::site(3, 300);
-        // Hiding the ground must not flatten the trees.
+        // Hiding the ground must not flatten the trees, in a model whose edits can't be sent on their own (here for a marked
+        // seam). In one whose edits can, they stay in the lists, so an edit doesn't send everything again (#978).
         m.faces.values_mut().next().unwrap().hidden = true;
+        assert!(build_parts_with(&m, None, true).1.layout.is_some());
+        m.edges.values_mut().last().unwrap().seam = true;
         m.edges.values_mut().next().unwrap().hidden = true;
         let (_, inst) = build_parts_with(&m, None, true);
         assert_eq!(inst.instanced[0].ids.len(), 300);
