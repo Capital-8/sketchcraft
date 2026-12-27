@@ -611,6 +611,8 @@ pub struct Doc {
     /// the language of the text, as a BCP 47 tag ("" means English)
     pub lang: String,
     pub pages: Vec<Page>,
+    /// how many pictures of LayOut pages were past what one set may read (`project::ArtPool`): left out, or coarser
+    pub pictures_short: usize,
 }
 
 /// Where the drawing code puts primitives: millimeters, y down, with a few drawing

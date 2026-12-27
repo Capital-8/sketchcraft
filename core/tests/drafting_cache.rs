@@ -330,7 +330,7 @@ fn kept_drawings_hold_plain_lines_packed_and_write_the_same_files() {
         assert!(dxf::page(&page) == dxf::page(&open), "{name}: DXF");
         assert_eq!(irjson::page(&page, None), irjson::page(&open, None), "{name}: the editor's JSON");
         assert!(raster::page(&page, 600) == raster::page(&open, 600), "{name}: the picture");
-        let doc = |p: &ir::Page| ir::Doc { title: "Permit set".into(), lang: String::new(), pages: vec![p.clone()] };
+        let doc = |p: &ir::Page| ir::Doc { title: "Permit set".into(), lang: String::new(), pages: vec![p.clone()], pictures_short: 0 };
         assert!(pdf::write(&doc(&page)).unwrap() == pdf::write(&doc(&open)).unwrap(), "{name}: PDF");
         // walking a page sees the paths (what tests and the hatch warnings read)
         let mut walked = 0;

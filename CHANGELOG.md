@@ -53,6 +53,8 @@ SketchUp and LayOut files come in truer, and big models stay quick to draw in.
 - **A name with an & shows whole in the Mac's menus.** Open Recent listed "R&D" as "RD". (Refs #927)
 - **LayOut pages with big pictures take far less memory.** Each picture is kept at the size the page can show, a whole set of
   pages shares one limit, and a picture used many times is read, and written to a PDF or an SVG, once. (Refs #927)
+- **An export says what it left out.** After sheets are exported, the app now shows what couldn't be drawn as asked: a hatch
+  drawn as a plain tint, or pictures past the limit. (Refs #927)
 - **A 3MF with a colour for every triangle no longer makes hundreds of thousands of materials.** The first 10,000 colours stay
   exact; the rest are rounded to a close one. (Refs #927)
 - **What a crash left beside a model is cleaned up.** Saving removes half-written copies of the same file that are over a day

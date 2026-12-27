@@ -3,7 +3,7 @@
 //   node tools/ui-tests/run.mjs                 every suite
 //   node tools/ui-tests/run.mjs tools gestures  only the suites whose file name contains one of these
 //   node tools/ui-tests/run.mjs --list
-//   node tools/ui-tests/run.mjs --shard=2/3     the second of three fixed, balanced groups of the suites (CI runs the groups in parallel)
+//   node tools/ui-tests/run.mjs --shard=2/4     the second of four fixed, balanced groups of the suites (CI runs the groups in parallel)
 //   node tools/ui-tests/run.mjs visual -- --update   (what follows -- is passed to the suites)
 //
 // It makes a scratch folder (SKETCHCRAFT_SCRATCH, else a new one under the system temp folder), points HOME,

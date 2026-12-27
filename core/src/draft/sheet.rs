@@ -87,7 +87,7 @@ pub fn build_opts_size(m: &Model, sw: f64, sh: f64, project: &str, mut pages: Ve
     pens.world = Some(o.cache.map_or_else(Default::default, |c| c.world()));
     pens.art = std::sync::Arc::new(super::project::ArtPool::of(pages.iter().flat_map(|p| &p.viewports).filter(|v| v.page_art).count()));
     let total = o.total.unwrap_or(pages.len());
-    let mut doc = Doc { title: project.to_string(), lang: String::new(), pages: Vec::new() };
+    let mut doc = Doc { title: project.to_string(), lang: String::new(), pages: Vec::new(), pictures_short: 0 };
     let set_size = (sw, sh);
     for (pi, page) in pages.iter_mut().enumerate() {
         // a page may be on paper of its own (a size or an orientation different from the set's)
@@ -129,6 +129,7 @@ pub fn build_opts_size(m: &Model, sw: f64, sh: f64, project: &str, mut pages: Ve
         notes_box(&mut cv, &pens, notes, sw, sh);
         doc.pages.push(Page { w: sw, h: sh, bg: blueprint.then_some(BP_PAPER), title: format!("{project}: {}", page.title), items: cv.out });
     }
+    doc.pictures_short = pens.art.short();
     Ok(doc)
 }
 
@@ -187,7 +188,8 @@ pub fn draw_viewports(m: &Model, bm: &Model, vps: &[ViewportSpec], pens: &Pens, 
             });
             for (i, r) in group.iter().zip(got) {
                 let r = r.map(Arc::new);
-                if let (Some(c), Ok(items)) = (cache, &r) {
+                // (one that went without some of its pictures isn't kept: on its own it may have them all)
+                if let (Some(c), Ok(items), 0) = (cache, &r, pens.art.short()) {
                     c.put(keys[*i].clone(), super::cache::Volume::of(m, &vps[*i]), items.clone(), epoch, background.is_some());
                 }
                 out[*i] = Some(r);

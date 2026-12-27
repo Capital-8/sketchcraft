@@ -526,6 +526,8 @@ struct Art {
     views: usize,
     read: usize,
     keep: usize,
+    /// the pictures refused because `read` ran out
+    short: std::collections::HashSet<ArtKey>,
     pictures: std::collections::HashMap<ArtKey, std::sync::Arc<image::RgbImage>>,
 }
 
@@ -548,10 +550,14 @@ impl ArtPool {
     /// For `views` drawings with pictures.
     pub fn of(views: usize) -> Self {
         let views = views.max(1);
-        ArtPool(std::sync::Mutex::new(Art { left: ART_SET_PX.min(ART_VIEW_PX.saturating_mul(views)), views, read: ART_READ_PX, keep: if views > 1 { ART_KEEP_PX } else { 0 }, pictures: Default::default() }))
+        ArtPool(std::sync::Mutex::new(Art { left: ART_SET_PX.min(ART_VIEW_PX.saturating_mul(views)), views, read: ART_READ_PX, keep: if views > 1 { ART_KEEP_PX } else { 0 }, short: Default::default(), pictures: Default::default() }))
     }
     fn lock(&self) -> std::sync::MutexGuard<'_, Art> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// How many pictures were past what may be read: they are left out, or coarser than their page shows.
+    pub fn short(&self) -> usize {
+        self.lock().short.len()
     }
     /// Set pixels aside for one drawing that would like `wanted`: as many as it gets.
     fn take(&self, wanted: f64) -> usize {
@@ -579,6 +585,7 @@ impl ArtPool {
             if enough {
                 had
             } else if px > a.read {
+                a.short.insert(key);
                 Some(had?)
             } else {
                 a.read -= px;
@@ -926,7 +933,9 @@ mod art_tests {
         assert_eq!(pool.picture(art_key(&a), &a, (200, 200), 50, 50).unwrap().width(), 50);
         pool.lock().read = 0;
         assert_eq!(pool.picture(art_key(&a), &a, (200, 200), 120, 120).unwrap().width(), 50);
+        assert_eq!(pool.short(), 1);
         assert!(pool.picture(art_key(&b), &b, (200, 200), 50, 50).is_none());
+        assert_eq!(pool.short(), 2, "both are told of");
     }
 
     /// Only so many are kept as they were read; the rest at the size they were asked for.
