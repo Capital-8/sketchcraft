@@ -265,6 +265,8 @@ export default {
   "about.changelog": "ບັນທຶກການປ່ຽນແປງ",
   "about.thanks": "ຂໍຂອບໃຈ",
   "about.thanksNote": "ເຖິງທຸກຄົນທີ່ໄດ້ຂຽນໂຄ້ດໃຫ້ SketchCraft:",
+  "about.helpers": "ລາຍງານ ແລະ ແນວຄິດ",
+  "about.helpersNote": "ເຖິງທຸກຄົນທີ່ໄດ້ລາຍງານບັນຫາ ຫຼື ສະເໜີແນວຄິດ:",
   "about.supporters": "ຜູປະໄດ້ສະໂໜັບສະໂໜູນ",
   "about.supportersNote": "ຜູປະໄດ້ສະໂໜັບສະໂໜູນທີ່ການບໍລິຈາກຊ່ວຍຈ່າຍຄ່າເຊັນລະຫັດ:",
   "about.privateSponsor": "ຜູປະໄດ້ສະໂໜັບສະໂໜູນແບບບໍ່ເປີດເແຜຍຊື່",

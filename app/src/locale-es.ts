@@ -266,6 +266,8 @@ export default {
   "about.changelog": "Registro de cambios",
   "about.thanks": "Gracias",
   "about.thanksNote": "A todas las personas que han escrito código para SketchCraft:",
+  "about.helpers": "Avisos e ideas",
+  "about.helpersNote": "A todas las personas que han avisado de un problema o propuesto algo:",
   "about.supporters": "Patrocinadores",
   "about.supportersNote": "Patrocinadores cuyas donaciones pagan la firma de código:",
   "about.privateSponsor": "Patrocinador privado",

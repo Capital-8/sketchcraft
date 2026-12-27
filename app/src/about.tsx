@@ -14,6 +14,14 @@ const WHERE: [LinkName, string][] = [
   ["changelog", "about.changelog"],
 ];
 
+// People who reported a problem or suggested something (GitHub issues, Discord), by the name they did it under and in the
+// order they joined. Kept by hand: add whoever is new when a release is made. Those who also wrote code are in that list.
+const HELPERS = [
+  "Tim Rowledge", "Avbpp", "bertrandpoissenot-dotcom", "batoceragaming", "jarekdudzinski", "Capaianca", "iconixgroups", "rfahmi", "TheOriginalEpic",
+  "bulldude", "Optogram", "bigstation17", "pietervanstee", "acitd", "machineabuse", "endirabbit", "israelsantiagoar-hub", "Praveenduddu", "Erndub",
+  "iamstarstuff9-alt", "bernbout", "vesavlad", "ATechJake", "Fenrir", "zahradnik17", "Common User", "needbrew",
+];
+
 // People who fund SketchCraft's code signing (GitHub Sponsors). Named supporters first, then the ones who chose to stay
 // private (shown as "Private sponsor"). Kept by hand, unlike the code thank-you, which is read from git history.
 const SUPPORTERS = ["Alvaro Celis", "Clark Wray", "Endi Rabbit"];
@@ -60,6 +68,15 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
           </ul>
         </section>
       )}
+      <section className="about-thanks about-helpers" aria-labelledby="about-helpers-title">
+        <h3 id="about-helpers-title">{t("about.helpers")}</h3>
+        <p>{t("about.helpersNote")}</p>
+        <ul>
+          {HELPERS.map((name) => (
+            <li key={name}>{name}</li>
+          ))}
+        </ul>
+      </section>
       <section className="about-thanks about-supporters" aria-labelledby="about-supporters-title">
         <h3 id="about-supporters-title">{t("about.supporters")}</h3>
         <p>{t("about.supportersNote")}</p>

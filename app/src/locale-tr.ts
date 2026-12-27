@@ -266,6 +266,8 @@ export default {
   "about.changelog": "Değişiklik günlüğü",
   "about.thanks": "Teşekkürler",
   "about.thanksNote": "SketchCraft için kod yazan herkese:",
+  "about.helpers": "Bildirimler ve fikirler",
+  "about.helpersNote": "Bir sorunu bildiren veya bir öneride bulunan herkese:",
   "about.supporters": "Destekçiler",
   "about.supportersNote": "Bağışlarıyla kod imzalamayı karşılayan sponsorlar:",
   "about.privateSponsor": "Özel sponsor",

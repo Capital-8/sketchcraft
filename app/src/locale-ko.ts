@@ -266,6 +266,8 @@ export default {
   "about.changelog": "변경 내역",
   "about.thanks": "감사합니다",
   "about.thanksNote": "SketchCraft에 코드를 기여해 주신 모든 분께:",
+  "about.helpers": "제보와 아이디어",
+  "about.helpersNote": "문제를 알려 주시거나 의견을 제안해 주신 모든 분께:",
   "about.supporters": "후원자",
   "about.supportersNote": "코드 서명 비용을 지원해 주는 후원자:",
   "about.privateSponsor": "비공개 후원자",

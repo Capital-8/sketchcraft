@@ -266,6 +266,8 @@ export default {
   "about.changelog": "Catatan perubahan",
   "about.thanks": "Terima kasih",
   "about.thanksNote": "Kepada semua yang telah menulis kode untuk SketchCraft:",
+  "about.helpers": "Laporan dan ide",
+  "about.helpersNote": "Kepada semua yang telah melaporkan masalah atau mengusulkan sesuatu:",
   "about.supporters": "Pendukung",
   "about.supportersNote": "Sponsor yang donasinya membayar penandatanganan kode:",
   "about.privateSponsor": "Sponsor pribadi",
