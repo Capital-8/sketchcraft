@@ -8,7 +8,7 @@ import { isMac } from "./keymap";
 import type { MenuAction } from "./menuactions";
 import type { Menu as MenuModel } from "./menumodel";
 import type { PluginEntry } from "./menubar";
-import { describeNativeMenuBar, PLUGIN_ITEM_PREFIX, type NativeNode, type Translate } from "./nativemenumodel";
+import { describeNativeMenuBar, PLUGIN_ITEM_PREFIX, shownText, type NativeNode, type Translate } from "./nativemenumodel";
 
 /** Is there a system menu bar to use? (the desktop app on a Mac) */
 export const hasNativeMenus = () => inTauri && isMac();
@@ -44,13 +44,13 @@ export function useNativeMenus(on: boolean, menus: MenuModel[], actions: Record<
           case "sep":
             return PredefinedMenuItem.new({ item: "Separator" });
           case "system":
-            return PredefinedMenuItem.new({ item: n.item, ...(n.text ? { text: n.text } : {}) });
+            return PredefinedMenuItem.new({ item: n.item, ...(n.text ? { text: shownText(n.text) } : {}) });
           case "item":
             return n.checked === undefined
-              ? MenuItem.new({ id: n.id, text: n.text, enabled: n.enabled, action: run(n.id) })
-              : CheckMenuItem.new({ id: n.id, text: n.text, enabled: n.enabled, checked: n.checked, action: run(n.id) });
+              ? MenuItem.new({ id: n.id, text: shownText(n.text), enabled: n.enabled, action: run(n.id) })
+              : CheckMenuItem.new({ id: n.id, text: shownText(n.text), enabled: n.enabled, checked: n.checked, action: run(n.id) });
           case "submenu": {
-            const sub = await Submenu.new({ text: n.text, items: await Promise.all(n.items.map(make)) });
+            const sub = await Submenu.new({ text: shownText(n.text), items: await Promise.all(n.items.map(make)) });
             if (n.role === "window") await sub.setAsWindowsMenuForNSApp();
             else if (n.role === "help") await sub.setAsHelpMenuForNSApp();
             return sub;

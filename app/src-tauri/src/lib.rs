@@ -274,9 +274,12 @@ fn spacemouse_enable(app: tauri::AppHandle, on: bool) {
     let _ = (app, on);
 }
 
-/// 3D mouse: is one connected now, and through what.
+/// 3D mouse: is one connected now, and through what. Asking also looks for one that was just plugged in (its settings ask
+/// while they are open).
 #[tauri::command]
 fn spacemouse_status() -> Value {
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    spacemouse::look();
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     return serde_json::to_value(spacemouse::status()).unwrap_or_default();
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
@@ -404,6 +407,27 @@ fn rendercraft_open(app: tauri::AppHandle, state: tauri::State<App>, open: tauri
         rendercraft::Did::Opened => "opened",
         rendercraft::Did::Updated => "updated",
     })
+}
+
+/// The live link: write the model's copy again for the RenderCraft window that has it. False when there is no such window
+/// (closed, or another model is open now): this never starts a program.
+#[cfg(desktop)]
+#[tauri::command(async)]
+fn rendercraft_update(app: tauri::AppHandle, state: tauri::State<App>, open: tauri::State<rendercraft::Open>, view: Option<sketchcraft::model::View>) -> Result<bool, String> {
+    let data = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    // (a copy of the model is taken and the engine let go: a big one is written while the person works on)
+    let (mut model, copy) = {
+        let live = engine(&state);
+        let copy = rendercraft::copy_path(&data, &live.doc);
+        if !open.has(&copy) {
+            return Ok(false);
+        }
+        (live.engine.model.clone(), copy)
+    };
+    model.views.splice(0..0, view);
+    let bytes = sketchcraft::format::to_vec(&model).map_err(|e| e.to_string())?;
+    rendercraft::write_copy(&copy, &bytes)?;
+    Ok(true)
 }
 
 /// Download RenderCraft's latest release, check it and put it in place. The page asks the person first.
@@ -702,7 +726,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![exec, take_open_file, handoff_close, scene, scene_bin, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, #[cfg(desktop)] recents::recent_files, #[cfg(desktop)] rendercraft_open, #[cfg(desktop)] rendercraft_install, #[cfg(desktop)] community_status, #[cfg(desktop)] community_signin, #[cfg(desktop)] community_signin_check, #[cfg(desktop)] community_signout, #[cfg(desktop)] community_open, #[cfg(desktop)] community_submit, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status, #[cfg(desktop)] agent_list, #[cfg(desktop)] agent_ask, #[cfg(desktop)] agent_stop, #[cfg(desktop)] agent_undo, #[cfg(mobile)] export_uri::export_stage, #[cfg(mobile)] export_uri::export_discard, #[cfg(mobile)] export_uri::export_deliver])
+        .invoke_handler(tauri::generate_handler![exec, take_open_file, handoff_close, scene, scene_bin, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, #[cfg(desktop)] recents::recent_files, #[cfg(desktop)] rendercraft_open, #[cfg(desktop)] rendercraft_update, #[cfg(desktop)] rendercraft_install, #[cfg(desktop)] community_status, #[cfg(desktop)] community_signin, #[cfg(desktop)] community_signin_check, #[cfg(desktop)] community_signout, #[cfg(desktop)] community_open, #[cfg(desktop)] community_submit, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status, #[cfg(desktop)] agent_list, #[cfg(desktop)] agent_ask, #[cfg(desktop)] agent_stop, #[cfg(desktop)] agent_undo, #[cfg(mobile)] export_uri::export_stage, #[cfg(mobile)] export_uri::export_discard, #[cfg(mobile)] export_uri::export_deliver])
         .build(tauri::generate_context!())
         .expect("error while building SketchCraft")
         .run(|app, event| {
@@ -714,6 +738,10 @@ pub fn run() {
                 }
             }
             let _ = app;
+            #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+            if matches!(event, tauri::RunEvent::WindowEvent { event: tauri::WindowEvent::Focused(true), .. }) {
+                spacemouse::look();
+            }
             // a change of a big model still waiting for its write is written before the app goes: once per quit, on
             // the first of the events a quit sends
             if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit | tauri::RunEvent::WindowEvent { event: tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed, .. })

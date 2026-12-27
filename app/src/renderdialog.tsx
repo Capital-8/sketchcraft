@@ -9,6 +9,7 @@ import { animRange, cameraKeyed, hasKeys, type AnimData } from "./anim";
 import { blenderArg, blenderProblem, blenderProblemOnOpen, blenderState, locateBlender, type BlenderState } from "./blenderpath";
 import type { Cam } from "./Viewport";
 import { usePicture } from "./modelpreview";
+import { SkyEditor } from "./skyeditor";
 import { SheetClose, SheetHead, useEscapeToClose } from "./sheet";
 import { useLocale } from "./locale";
 import { blenderLook, lookOf, LOOKS, RENDER_DEFAULTS, renderClock, type RenderSettings, type SceneRender } from "./renderlooks";
@@ -223,7 +224,7 @@ function HdriControls({ hdri, run, busy, onToast }: { hdri: Scene["hdri"]; run: 
 }
 
 /** The "More settings" fieldset: size, light, background and ground. */
-function MoreSettings({ adv, setAdv, sun, busy, hdri, run, onToast }: { adv: RenderSettings; setAdv: (patch: Partial<RenderSettings>) => void; sun: ReturnType<typeof useSun>; busy: boolean; hdri: Scene["hdri"]; run: Run; onToast: (t: string, bad?: boolean) => void }) {
+function MoreSettings({ adv, setAdv, sun, busy, hdri, run, onToast, setGenerating }: { setGenerating: (busy: boolean) => void; adv: RenderSettings; setAdv: (patch: Partial<RenderSettings>) => void; sun: ReturnType<typeof useSun>; busy: boolean; hdri: Scene["hdri"]; run: Run; onToast: (t: string, bad?: boolean) => void }) {
   const { t } = useLocale();
   // the real sun's height is the date and time's: a look leaves it be
   const altInUse = sun.sunMode !== "real";
@@ -251,6 +252,7 @@ function MoreSettings({ adv, setAdv, sun, busy, hdri, run, onToast }: { adv: Ren
             ))}
           </select>
         </label>
+        <SkyEditor hdri={hdri} run={run} onToast={onToast} setGenerating={setGenerating} />
         <HdriControls hdri={hdri} run={run} busy={busy} onToast={onToast} />
         <label className="field">
           <span>{t("render.size")}</span>
@@ -350,6 +352,7 @@ export function RenderDialog({ initial, remember, saveScene, section, camera, lo
   }, [adv, q, previewLong, sunMode, az, alt, date, minutes, real, remember]);
   const [since, setSince] = useState<number | null>(null);
   const busy = since !== null;
+  const [generating, setGenerating] = useState(false);
   const [starting, setStarting] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [shown, setShown] = useState<{ quality: string; w: number; h: number } | null>(null);
@@ -628,6 +631,8 @@ export function RenderDialog({ initial, remember, saveScene, section, camera, lo
     onClose();
   };
   useEscapeToClose(dismiss);
+  // (a keyed animation is filmed here or by Blender: RenderCraft makes its own films)
+  const craftFirst = !!onRenderCraft && !animating;
   const waiting = starting || stopping;
   const stage = stopping ? t("render.stopping") : animating ? t("render.starting") : t("render.preparing");
   const timer = busy ? <RenderClock since={since} /> : secs != null ? <time>{elapsed(secs)}</time> : null;
@@ -677,6 +682,21 @@ export function RenderDialog({ initial, remember, saveScene, section, camera, lo
               </button>
             ))}
           </div>
+        )}
+        {/* RenderCraft first, where it can be opened; the renderer built in and Blender are under it */}
+        {craftFirst && (
+          <>
+            <section className="render-craft" aria-label="RenderCraft">
+              <div>
+                <b>RenderCraft</b> <span className="render-craft-tag">{t("render.rc.best")}</span>
+                <p className="muted small">{t("palette.d.renderCraft")}</p>
+              </div>
+              <button className="btn primary" data-testid="render-rendercraft" onClick={onRenderCraft} disabled={busy}>
+                {t("menu.renderCraft")}
+              </button>
+            </section>
+            <div className="render-craft-or muted small">{t("render.rc.or")}</div>
+          </>
         )}
         <div className="render-controls">
           <div className="render-settings">
@@ -731,11 +751,11 @@ export function RenderDialog({ initial, remember, saveScene, section, camera, lo
               {more ? "▾" : "▸"} {t("render.more")}
             </button>
             {more && !animating && (
-              <button className="btn small ghost render-save-scene" disabled={busy} onClick={saveScene} data-testid="render-save-scene">
+              <button className="btn small ghost render-save-scene" disabled={busy || generating} onClick={saveScene} data-testid="render-save-scene">
                 {t("render.saveScene")}
               </button>
             )}
-            {more && <MoreSettings adv={adv} setAdv={setAdv} sun={sun} busy={busy} hdri={hdri} run={run} onToast={onToast} />}
+            {more && <MoreSettings adv={adv} setAdv={setAdv} sun={sun} busy={busy || generating} setGenerating={setGenerating} hdri={hdri} run={run} onToast={onToast} />}
             {blender && (blenderErr || blender.path || blender.missing) && (
               <div className={`render-blender${blenderErr ? " bad" : ""}`}>
                 {blenderErr ? (
@@ -774,7 +794,7 @@ export function RenderDialog({ initial, remember, saveScene, section, camera, lo
                 {t("render.savePngBtn")}
               </button>
             )}
-            {busy ? (
+            {generating ? <span role="status">{t("sky.working")}</span> : busy ? (
               <button className="btn primary" disabled={stopping} onClick={() => { stop(); setStopping(true); }} title={animating ? t("render.video.stop.tip") : t("render.stop.tip")}>
                 {t("render.stop")}
               </button>
@@ -798,11 +818,6 @@ export function RenderDialog({ initial, remember, saveScene, section, camera, lo
                   </>
                 ) : (
                   <>
-                {onRenderCraft && (
-                  <button className="btn ghost" data-testid="render-rendercraft" onClick={onRenderCraft} title={t("palette.d.renderCraft")}>
-                    {t("menu.renderCraft")}
-                  </button>
-                )}
                 {blenderHere && (
                   <button className="btn ghost" onClick={() => void goBlender()} disabled={blender == null} title={blender?.found ? t("render.blender.tip").replace("{version}", () => String(blender.version ?? "Blender")) : blenderProblem(blender ?? { found: false }, t("render.blender.missing"))}>
                     {t("render.blender")}
@@ -816,7 +831,7 @@ export function RenderDialog({ initial, remember, saveScene, section, camera, lo
                   </button>
                 )}
                 {!animating && (
-                <button className="btn primary" onClick={() => go(false)}>
+                <button className={craftFirst ? "btn ghost" : "btn primary"} data-testid="render-go" onClick={() => go(false)}>
                   {img ? t("render.again") : t("render.go")}
                 </button>
                 )}

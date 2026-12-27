@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MENUS } from "../src/menumodel";
 import type { MenuAction } from "../src/menuactions";
-import { APP_MENU_ACTIONS, APP_MENU_NAME, describeNativeMenuBar, PLUGIN_ITEM_PREFIX, type NativeNode, type NativeSubmenu } from "../src/nativemenumodel";
+import { APP_MENU_ACTIONS, APP_MENU_NAME, describeNativeMenuBar, PLUGIN_ITEM_PREFIX, shownText, type NativeNode, type NativeSubmenu } from "../src/nativemenumodel";
 import { loadInWindowMenus, onInWindowMenus, saveInWindowMenus, usesSystemMenuBar } from "../src/menubarpref";
 import english from "../src/locale-en";
 
@@ -28,6 +28,12 @@ const byText = (bar: NativeSubmenu[], text: string) => bar.find((m) => m.text ==
 const ids = (nodes: NativeNode[]) => flat(nodes).flatMap((n) => (n.kind === "item" ? [n.id] : []));
 
 describe("the model as a system menu bar", () => {
+  it("keeps an ampersand in a name", () => {
+    // the system menu drops a single & and shows two as one
+    const menu = (s: string) => s.replace(/&&/g, "\0").replace(/&/g, "").replace(/\0/g, "&");
+    for (const name of ["R&D.sketchcraft", "a && b", "&&&", "plain"]) expect(menu(shownText(name))).toBe(name);
+  });
+
   it("has the app menu first, then the model's menus in order", () => {
     const bar = describeNativeMenuBar(MENUS, allActions(), [], t);
     expect(bar.map((m) => m.text)).toEqual([APP_MENU_NAME, ...MENUS.map((m) => t(m.label))]);

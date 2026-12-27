@@ -36,6 +36,10 @@ const MAX_EMITTED_POINTS: usize = 4_000_000;
 /// Most triangles all the flattened objects may hold together, for the same reason.
 const MAX_EMITTED_TRIANGLES: usize = 8_000_000;
 
+/// Most colors a 3MF brings in as they are (each becomes a material, twice). Past it a new color takes the nearest of
+/// 4,096 even steps, so a file with a color for every triangle still comes in, looking much the same.
+const MAX_EXACT_COLORS: usize = 10_000;
+
 /// One object's triangles, points in metres. `class` per triangle: 0 is unpainted, k is `palette[k - 1]`.
 #[derive(Default)]
 pub struct Soup {
@@ -405,6 +409,8 @@ fn flatten(objects: &HashMap<u32, Obj>, colors: &HashMap<u32, Vec<Option<[f32; 3
             let (pid, idx) = paint.map(|(p, i)| (Some(p), i)).unwrap_or((o.pid, o.pindex));
             let col = pid.and_then(|p| colors.get(&p)).and_then(|l| l.get(idx).copied().flatten());
             let class = col.map_or(0, |c| {
+                let known = palette.len() < MAX_EXACT_COLORS || budget.palette_at.contains_key(&c.map(f32::to_bits));
+                let c = if known { c } else { c.map(|v| (v * 15.0).round() / 15.0) };
                 *budget.palette_at.entry(c.map(f32::to_bits)).or_insert_with(|| {
                     palette.push(c);
                     palette.len() as u32
@@ -510,7 +516,7 @@ pub fn build(m: &mut Model, parsed: Parsed, name: &str, at: DVec3, merge: bool) 
     m.definitions.insert(component, Definition { name: name.to_string(), model: std::sync::Arc::new(def), attrs: Default::default(), source: None, cuts: false, face_me: false, cut: None });
     let instance = m.new_id();
     m.instances.insert(instance, Instance { parent: None, def: component, name: name.to_string(), transform: DMat4::from_translation(at), tag: None, hidden: false, attrs: Default::default() });
-    Ok(ImportResult { instance, component, groups: objects, faces, skipped })
+    Ok(ImportResult { instance, component, groups: objects, faces, skipped, material_files_left_out: vec![] })
 }
 
 /// Import an STL file's bytes (binary or ASCII). `scale`: metres per file unit (0.001 for millimetres).

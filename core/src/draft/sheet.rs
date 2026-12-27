@@ -85,8 +85,9 @@ pub fn build_opts_size(m: &Model, sw: f64, sh: f64, project: &str, mut pages: Ve
     pens.hatches = o.cache.map(|c| c.hatches.clone());
     // the model's world geometry once for every viewport (kept with the drawings between changes)
     pens.world = Some(o.cache.map_or_else(Default::default, |c| c.world()));
+    pens.art = std::sync::Arc::new(super::project::ArtPool::of(pages.iter().flat_map(|p| &p.viewports).filter(|v| v.page_art).count()));
     let total = o.total.unwrap_or(pages.len());
-    let mut doc = Doc { title: project.to_string(), lang: String::new(), pages: Vec::new() };
+    let mut doc = Doc { title: project.to_string(), lang: String::new(), pages: Vec::new(), pictures_short: 0 };
     let set_size = (sw, sh);
     for (pi, page) in pages.iter_mut().enumerate() {
         // a page may be on paper of its own (a size or an orientation different from the set's)
@@ -97,10 +98,12 @@ pub fn build_opts_size(m: &Model, sw: f64, sh: f64, project: &str, mut pages: Ve
         };
         place(&mut page.viewports, sw, sh);
         let mut cv = Cv::new(sh);
-        // sheet border
-        cv.rect(10.0 * PT, 10.0 * PT, (sw - 20.0) * PT, (sh - 20.0) * PT, &pens.ink(pens.border));
-        // the title block first: the project (H1) and the page's title (H2) lead the page in reading order
-        title_block(&mut cv, &pens, project, &page.title, date, o.first + pi + 1, total, sw, sh);
+        if !page.plain {
+            // sheet border
+            cv.rect(10.0 * PT, 10.0 * PT, (sw - 20.0) * PT, (sh - 20.0) * PT, &pens.ink(pens.border));
+            // the title block first: the project (H1) and the page's title (H2) lead the page in reading order
+            title_block(&mut cv, &pens, project, &page.title, date, o.first + pi + 1, total, sw, sh);
+        }
         // kept drawings first; every other viewport on its own thread (a few at a time), drawn in order
         for d in draw_viewports(m, &bm, &page.viewports, &pens, sh, o.cache, None) {
             cv.out.extend(d?.iter().cloned());
@@ -126,6 +129,7 @@ pub fn build_opts_size(m: &Model, sw: f64, sh: f64, project: &str, mut pages: Ve
         notes_box(&mut cv, &pens, notes, sw, sh);
         doc.pages.push(Page { w: sw, h: sh, bg: blueprint.then_some(BP_PAPER), title: format!("{project}: {}", page.title), items: cv.out });
     }
+    doc.pictures_short = pens.art.short();
     Ok(doc)
 }
 
@@ -184,7 +188,8 @@ pub fn draw_viewports(m: &Model, bm: &Model, vps: &[ViewportSpec], pens: &Pens, 
             });
             for (i, r) in group.iter().zip(got) {
                 let r = r.map(Arc::new);
-                if let (Some(c), Ok(items)) = (cache, &r) {
+                // (one that went without some of its pictures isn't kept: on its own it may have them all)
+                if let (Some(c), Ok(items), 0) = (cache, &r, pens.art.short()) {
                     c.put(keys[*i].clone(), super::cache::Volume::of(m, &vps[*i]), items.clone(), epoch, background.is_some());
                 }
                 out[*i] = Some(r);
@@ -279,10 +284,12 @@ pub(crate) fn viewport(m: &Model, bm: &Model, v: &ViewportSpec, pens: &Pens, sh:
     } else {
         super::project::view(&mut cv, m, bm, v, pens)?
     };
-    cv.rect(v.x * PT, y(v.y + v.h), v.w * PT, v.h * PT, &pens.ink(pens.thin));
-    cv.role = Role::Caption;
-    cv.text(v.x * PT, y(v.y + v.h + 5.0), &label, 8.0, true, pens.ink, 0.0);
-    cv.role = Role::Paragraph;
+    if !v.page_art {
+        cv.rect(v.x * PT, y(v.y + v.h), v.w * PT, v.h * PT, &pens.ink(pens.thin));
+        cv.role = Role::Caption;
+        cv.text(v.x * PT, y(v.y + v.h + 5.0), &label, 8.0, true, pens.ink, 0.0);
+        cv.role = Role::Paragraph;
+    }
     // what the viewport is, for the PDF's figure description: its caption, then the labels, dimensions and
     // tags drawn in it (a screen reader reads a figure's description in place of what's inside)
     for p in cv.out.iter_mut() {
@@ -316,7 +323,7 @@ pub(crate) fn viewport(m: &Model, bm: &Model, v: &ViewportSpec, pens: &Pens, sh:
         }
     }
     if let Some(d) = denom {
-        if v.scale.is_some() {
+        if v.scale.is_some() && !v.page_art {
             scale_bar(&mut cv, pens, v, d, matches!(m.units.as_str(), "ft" | "in"));
         }
     }

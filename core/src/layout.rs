@@ -73,6 +73,9 @@ pub struct ViewportSpec {
     /// pixels per paper mm of a perspective picture (None: as printed)
     #[serde(skip)]
     pub px_per_mm: Option<f64>,
+    /// a flat page of artwork: its fills and pictures too (`drafting::PAGE_ART`). Set from the saved viewport.
+    #[serde(skip)]
+    pub page_art: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -107,6 +110,9 @@ pub struct PageSpec {
     /// tables saved on the sheet, in stacking order (set when a saved sheet is exported)
     #[serde(skip)]
     pub tables: Vec<crate::draft::table::TableDraw>,
+    /// no border and no title block (`drafting::PLAIN_SHEET`)
+    #[serde(skip)]
+    pub plain: bool,
 }
 
 /// One paper text or text block, ready to draw: its first line's baseline starts at `at_mm` (paper mm from the top left).
@@ -186,6 +192,10 @@ pub fn export_warnings(doc: &Doc, path: &str, page: Option<usize>) -> Vec<String
     // a PDF holds every page; an SVG or DXF holds one
     let pages: Vec<&crate::draft::ir::Page> = if ext == "pdf" { doc.pages.iter().collect() } else { page.unwrap_or(1).checked_sub(1).and_then(|i| doc.pages.get(i)).into_iter().collect() };
     let mut out = hatch_warnings(&pages);
+    if doc.pictures_short > 0 {
+        let n = doc.pictures_short;
+        out.push(format!("too many pictures for one file: {n} {} left out or coarser than usual (export fewer pages at a time, or use smaller pictures)", if n == 1 { "is" } else { "are" }));
+    }
     if ext == "dxf" {
         let n = pages.first().map_or(0, |p| crate::draft::dxf::dropped_opacity(p));
         if n > 0 {

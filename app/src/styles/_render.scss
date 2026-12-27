@@ -66,6 +66,40 @@
   font-size: $font-xl;
 }
 
+/* RenderCraft, the first choice, over the settings of the other two */
+.render-craft {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--accent);
+  border-radius: $radius-md;
+  background: var(--accent-soft);
+
+  > div {
+    flex: 1 1 200px;
+    min-width: 0;
+  }
+
+  p {
+    margin: 3px 0 0;
+  }
+}
+
+.render-craft-tag {
+  margin-left: 4px;
+  color: var(--accent-ink);
+  font-size: $font-m;
+  font-weight: 600;
+}
+
+.render-craft-or {
+  flex: none;
+  margin: 12px 0 8px;
+}
+
 .sheet-col > .render-controls {
   flex: 1;
   display: flex;
@@ -273,4 +307,15 @@
   .render-dlg .sheet-head .muted {
     display: none;
   }
+}
+
+.render-sky {
+  min-width: 0;
+  padding: 6px 0;
+  summary { cursor: pointer; font-weight: 600; }
+  fieldset { display: grid; gap: 4px; margin: 0; padding: 8px 0; border: none; min-width: 0; }
+  canvas { display: block; width: 100%; border-radius: 8px; }
+  .sky-presets { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
+  p { font-size: $font-m; color: var(--muted); margin: 4px 0; }
+  input[type="color"] { width: 64px; height: 28px; padding: 0; cursor: pointer; }
 }

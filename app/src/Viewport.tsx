@@ -63,6 +63,7 @@ import { LiveRig, LiveSky } from "./viewport/liverig";
 import { PANES, PANE_DIRS, isFlatView, paneAt, paneBox, paneLabel, type PaneName } from "./viewport/quad";
 import { FACE_OFFSET, FACE_OFFSET_UNDER_PICTURES, PICTURE_OFFSET } from "./viewport/depth";
 import { FIT_RADIUS_FLOOR, MAX_PERSPECTIVE_NEAR, MIN_ZOOM_DISTANCE, fitDistance, fitRadius, perspectiveNear } from "./viewport/fit";
+import { buildingBox, landscapeMesh, placeLandscape, releaseLandscape } from "./viewport/landscape";
 import { makeLights, shadowCatcher, aimShadowCamera, groundGrid, studioEnvironment } from "./viewport/lightrig";
 import { makeFigure, turnToCamera } from "./viewport/figures";
 import { backEdgeLines, styledEdges, averagedNormals, smoothNormals, cornerColors } from "./viewport/edges";
@@ -193,6 +194,7 @@ export default function Viewport(props: Props) {
     /** SubD mode's cage and live surface */
     cage: THREE.Group;
     ground: THREE.Group;
+    landscape?: ReturnType<typeof landscapeMesh>;
     /** the Classic look's sky over ground: a dome that follows the camera */
     sky: THREE.Mesh;
     catcher: THREE.Mesh;
@@ -274,8 +276,8 @@ export default function Viewport(props: Props) {
     zoomAt: { clientX: number; clientY: number } | null;
     space: boolean;
     spaceUsed: boolean;
-    /** the meshes of the last plain build, which a delta can change in place (see `patchModel`) */
-    built: { rev: number; key: string; geo: THREE.BufferGeometry; bgeo: THREE.BufferGeometry; outline: THREE.BufferGeometry | null; edge: THREE.BufferGeometry | null; pick: THREE.Mesh; core: number } | null;
+    /** the meshes of the last plain build, which a delta can change in place (see `patchModel`); `linesOnly`: it has pictures or see-through faces, which are drawn in meshes of their own */
+    built: { rev: number; key: string; geo: THREE.BufferGeometry; bgeo: THREE.BufferGeometry; outline: THREE.BufferGeometry | null; edge: THREE.BufferGeometry | null; pick: THREE.Mesh; core: number; linesOnly: boolean } | null;
     /** the `srev` of the scene the meshes were last built or patched from (a scene that says it draws the same needs no build, #559) */
     drawn: number | null;
     fitted: boolean;
@@ -685,7 +687,7 @@ export default function Viewport(props: Props) {
       if (liveOn && sky.visible) sky.visible = false; // Live draws its own sky
       // an HDRI is its own sky and ground: the drawn sky (never aimed at a sun then) and the flat ground stay out of it
       const ownSky = liveOn && !!world.background;
-      L.sky.ground.visible = liveOn && !ownSky;
+      L.sky.ground.visible = liveOn && !ownSky && !t.current!.landscape;
       if (liveOn && !ownSky) {
         L.sky.ground.position.set(rig.current.c.x, rig.current.c.y, t.current!.groundZ - 0.03);
         L.sky.group.visible = true;
@@ -769,6 +771,8 @@ export default function Viewport(props: Props) {
       for (const k of ["pointerdown", "pointermove", "wheel"] as const) el.removeEventListener(k, paneUnder, { capture: true });
       unwatchGlide();
       controls.dispose();
+      t.current?.inst?.dispose();
+      releaseLandscape(t.current?.landscape);
       // the AO chain draws with this renderer: it goes with it (kept, the next view drew AO into a dead canvas)
       ao.current?.composer.dispose();
       ao.current = null;
@@ -1209,6 +1213,16 @@ export default function Viewport(props: Props) {
     }
     T.groundZ = Number.isFinite(minZ) ? Math.min(minZ, 0) : 0;
     T.ground.position.z = T.groundZ - 0.01;
+    if (T.landscape) {
+      let around = bb;
+      if (s.planted?.length) {
+        const own = buildingBox(lists.positions, lists.triFace, s.planted) ?? new THREE.Box3();
+        // (a component placed many times is part of the building; one with a plant on it is never drawn that way)
+        if (ib) own.expandByPoint(new THREE.Vector3(ib[0], ib[1], ib[2])).expandByPoint(new THREE.Vector3(ib[3], ib[4], ib[5]));
+        if (!own.isEmpty()) around = own;
+      }
+      placeLandscape(T.landscape, around);
+    }
     if (!bb.isEmpty()) {
       const c = bb.getCenter(new THREE.Vector3());
       const r = bb.getSize(new THREE.Vector3()).length() / 2 + 5;
@@ -1257,6 +1271,12 @@ export default function Viewport(props: Props) {
     const instanced = instancingFor(whole, live.current.styles, cageEd.current?.o.group ?? null);
     const s = instanced ? restView(whole) : whole;
     modelHead(s);
+    releaseLandscape(T.landscape);
+    T.landscape = s.landscape?.length ? landscapeMesh(s.landscape) : undefined;
+    if (T.landscape) {
+      T.landscape.visible = !backdropOn.current;
+      T.world.add(T.landscape);
+    }
     T.inst?.dispose();
     T.inst = null;
     T.model.children.forEach((c) => (c as THREE.Mesh).geometry?.dispose());
@@ -1356,7 +1376,9 @@ export default function Viewport(props: Props) {
         const emit = new Float32Array(s.positions.length / 3);
         let any = false;
         for (let t = 0; t < s.triFace.length; t++) {
-          const e = infoOf.get(matByFace.get(s.triFace[t]) ?? "")?.emission;
+          const material = infoOf.get(matByFace.get(s.triFace[t]) ?? "");
+          // Live shows a glow cue. Only the path tracer integrates flux over world area.
+          const e = material?.lamp ? (material.lamp.lumens > 0 ? 3 : 0) : material?.emission;
           if (e && e > 0) {
             any = true;
             emit.fill(Math.min(e, 30) * 0.7, t * 3, t * 3 + 3); // Glow is 3: about twice the colour's own brightness, so it blooms
@@ -1575,7 +1597,7 @@ export default function Viewport(props: Props) {
     // background and ground for the style (a matched photo overrides)
     if (!backdropOn.current) {
       T.renderer.setClearColor(bg.clear, 1);
-      T.ground.visible = bg.grid;
+      T.ground.visible = bg.grid && !T.landscape;
       T.sky.visible = hasSky(sty.background) && !sty.live;
       if (hasSky(sty.background)) tintSky(T.sky, sty.background);
     }
@@ -1611,9 +1633,11 @@ export default function Viewport(props: Props) {
       ghost.raycast = () => {};
       T.model.add(ghost);
     }
-    // what a delta (`s.patch`) can change in place instead of building it all again (#34): the plain look, one mesh pair, no pictures
-    const simple = !layer && shaping == null && !(live.current.styles.hideRest && (s.activeGroup != null || s.editing != null)) && !physical && !liveOn && !pictures && glassCount === 0 && ghost.size === 0 && shown === geo && !vc && !live.current.styles.byTag && !st.current.section && !st.current.cutaway && !sty.sketchy && !sty.extensions && !s.edgeStyle?.length && !s.seams?.length && !s.triTex.some((i) => i >= 0) && !live.current.styles.backEdges && !xray && !live.current.styles.showHidden && !s.ghostEdges?.length && !s.vcolors?.length && !(sty.checker && s.triUv?.some((u) => u === 1)) && s.positions.length > 0 && s.srev != null && edgeGeo != null === !!(sty.edges || faceStyle === "wireframe" || faceStyle === "hiddenline");
-    st.current.built = simple ? { rev: s.srev!, key: JSON.stringify(live.current.styles), geo, bgeo, outline: outlineGeo, edge: edgeGeo, pick, core: T.model.children.length } : null;
+    // what a delta (`s.patch`) can change in place instead of building it all again (#34): the plain look, one mesh pair.
+    // With pictures or see-through faces those are in meshes of their own, so only a change of lines is (#978)
+    const linesOnly = s.triTex.some((i) => i >= 0) || !!s.solid?.length;
+    const simple = !layer && shaping == null && !(live.current.styles.hideRest && (s.activeGroup != null || s.editing != null)) && !physical && !liveOn && glassCount === 0 && (linesOnly || (ghost.size === 0 && shown === geo)) && !vc && !live.current.styles.byTag && !st.current.section && !st.current.cutaway && !sty.sketchy && !sty.extensions && !s.edgeStyle?.length && !s.seams?.length && !live.current.styles.backEdges && !xray && !live.current.styles.showHidden && !s.vcolors?.length && !(sty.checker && s.triUv?.some((u) => u === 1)) && s.positions.length > 0 && s.srev != null && edgeGeo != null === !!(sty.edges || faceStyle === "wireframe" || faceStyle === "hiddenline");
+    st.current.built = simple ? { rev: s.srev!, key: JSON.stringify(live.current.styles), geo, bgeo, outline: outlineGeo, edge: edgeGeo, pick, core: T.model.children.length, linesOnly } : null;
     modelTail(T, s, pick, clip);
   }
 
@@ -1651,7 +1675,8 @@ export default function Viewport(props: Props) {
     };
     if (!T || !b || !p || b.rev !== p.baseRev || b.key !== JSON.stringify(live.current.styles) || st.current.section || st.current.cutaway || s.srev == null) return no(!b ? "no plain build to follow" : !p ? "no patch" : b.rev !== p.baseRev ? `rev ${b.rev} vs base ${p?.baseRev}` : "style/section");
     // (a style that needs more than the plain meshes, or something that was not in the first build, builds it all)
-    if (s.edgeStyle?.length || s.seams?.length || s.ghostEdges?.length || s.vcolors?.length || s.solid?.length || s.triTex.some((i) => i >= 0) || (s.activeGroup != null || s.editing != null) && live.current.styles.hideRest) return no("extras in scene");
+    if (s.edgeStyle?.length || s.seams?.length || s.vcolors?.length || (!b.linesOnly && (!!s.solid?.length || s.triTex.some((i) => i >= 0))) || (s.activeGroup != null || s.editing != null) && live.current.styles.hideRest) return no("extras in scene");
+    if (b.linesOnly && p.tris.length) return no("faces of a model with pictures or see-through faces");
     if (b.core > T.model.children.length) return no("core");
     modelHead(s);
     // the arrays of each mesh, changed as the scene's were
@@ -1676,19 +1701,24 @@ export default function Viewport(props: Props) {
       return cornerColors(c);
     };
     const a = p.added;
-    const shade = smoothNormals(a.positions);
-    const grew = [
-      put(b.geo, "position", p.tris, 9, a.positions),
-      put(b.geo, "color", p.tris, 9, corners(a.colors)),
-      put(b.geo, "normal", p.tris, 9, shade),
-      put(b.bgeo, "position", p.tris, 9, a.positions),
-      put(b.bgeo, "color", p.tris, 9, corners(a.backColors)),
-      put(b.bgeo, "normal", p.tris, 9, shade),
-    ];
-    const reshaped = [b.geo, b.bgeo];
-    if (b.outline) {
-      grew.push(put(b.outline, "position", p.tris, 9, a.positions), put(b.outline, "normal", p.tris, 9, averagedNormals(a.positions)));
-      reshaped.push(b.outline);
+    const grew: boolean[] = [];
+    const reshaped: THREE.BufferGeometry[] = [];
+    // (a new line leaves the triangles, and what the card holds of them, alone)
+    if (p.tris.length) {
+      const shade = smoothNormals(a.positions);
+      grew.push(
+        put(b.geo, "position", p.tris, 9, a.positions),
+        put(b.geo, "color", p.tris, 9, corners(a.colors)),
+        put(b.geo, "normal", p.tris, 9, shade),
+        put(b.bgeo, "position", p.tris, 9, a.positions),
+        put(b.bgeo, "color", p.tris, 9, corners(a.backColors)),
+        put(b.bgeo, "normal", p.tris, 9, shade),
+      );
+      reshaped.push(b.geo, b.bgeo);
+      if (b.outline) {
+        grew.push(put(b.outline, "position", p.tris, 9, a.positions), put(b.outline, "normal", p.tris, 9, averagedNormals(a.positions)));
+        reshaped.push(b.outline);
+      }
     }
     if (b.edge) {
       grew.push(put(b.edge, "position", p.edges, 6, a.edges));
@@ -2734,7 +2764,8 @@ export default function Viewport(props: Props) {
     setBackdrop(photo);
     backdropOn.current = !!photo;
     T.renderer.setClearColor(0xf3f4f8, photo ? 0 : 1);
-    T.ground.visible = !photo;
+    T.ground.visible = !photo && !T.landscape;
+    if (T.landscape) T.landscape.visible = !photo;
     T.sky.visible = !photo && hasSky(live.current.styles.background) && !live.current.styles.live;
   }
 
