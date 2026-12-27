@@ -6,6 +6,9 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Native Windows ARM64 builds.** An installer, portable ZIP and command-line build for Windows on Arm.
+
 ## [0.3.28] - 2026-12-27
 
 The better together version: SketchCraft builds the model and RenderCraft shows it at its best, side by side and in step.
