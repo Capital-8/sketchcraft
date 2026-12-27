@@ -40,8 +40,8 @@ struct W {
     clips: usize,
     /// unique to the page, so ids don't collide when several pages are inlined into one document
     uid: String,
-    /// the pictures written so far, by their pixels, and where each was put: one placed many times is written once
-    pictures: std::collections::HashMap<(usize, usize), (usize, [f64; 4])>,
+    /// the pictures written so far, by their pixels, with the id and place of each: one placed many times is written once
+    pictures: std::collections::HashMap<(usize, usize), (String, [f64; 4])>,
 }
 
 impl W {
@@ -54,18 +54,24 @@ impl W {
                     let _ = writeln!(self.s, "<text x=\"{}\" y=\"{}\" font-size=\"{}\"{} fill=\"{}\"{rot}>{}</text>", n(t.at[0]), n(t.at[1]), n(t.size), if t.bold { " font-weight=\"600\"" } else { "" }, rgb(t.rgb), esc(&t.text));
                 }
                 Prim::Image(i) => {
-                    if let Some((k, r)) = self.pictures.get(&i.pixels()).filter(|(_, r)| r[2] > 0.0 && r[3] > 0.0) {
+                    if let Some((id, r)) = self.pictures.get(&i.pixels()).filter(|(_, r)| r[2] > 0.0 && r[3] > 0.0) {
                         // the first one again, moved and stretched to its place
                         let (sx, sy) = (i.rect[2] / r[2], i.rect[3] / r[3]);
-                        let _ = writeln!(self.s, "<use href=\"#sc-{}-i{k}\" transform=\"matrix({sx} 0 0 {sy} {} {})\"/>", self.uid, i.rect[0] - r[0] * sx, i.rect[1] - r[1] * sy);
+                        let _ = writeln!(self.s, "<use href=\"#{id}\" transform=\"matrix({sx} 0 0 {sy} {} {})\"/>", i.rect[0] - r[0] * sx, i.rect[1] - r[1] * sy);
                         continue;
                     }
                     let Some(png) = i.png() else { continue };
-                    let k = self.pictures.len();
-                    self.pictures.insert(i.pixels(), (k, i.rect));
+                    // the id says what the picture is and where: two pages in one document may share a title, and so a `uid`
+                    let id = {
+                        use std::hash::{DefaultHasher, Hash, Hasher};
+                        let mut h = DefaultHasher::new();
+                        (&png, i.rect.map(f64::to_bits)).hash(&mut h);
+                        format!("sc-{}-i{:016x}", self.uid, h.finish())
+                    };
+                    self.pictures.insert(i.pixels(), (id.clone(), i.rect));
                     use base64::Engine as _;
                     let b64 = base64::engine::general_purpose::STANDARD.encode(&png);
-                    let _ = writeln!(self.s, "<image id=\"sc-{}-i{k}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\" href=\"data:image/png;base64,{b64}\"/>", self.uid, n(i.rect[0]), n(i.rect[1]), n(i.rect[2]), n(i.rect[3]));
+                    let _ = writeln!(self.s, "<image id=\"{id}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\" href=\"data:image/png;base64,{b64}\"/>", n(i.rect[0]), n(i.rect[1]), n(i.rect[2]), n(i.rect[3]));
                 }
                 Prim::Group(g) => {
                     let op = if g.opacity < 1.0 { format!(" opacity=\"{}\"", n(g.opacity.max(0.0))) } else { String::new() };

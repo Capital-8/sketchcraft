@@ -509,9 +509,11 @@ const ART_VIEW_PX: usize = 64_000_000;
 const ART_SET_PX: usize = 192_000_000;
 /// What each drawing still to come in a set can count on.
 const ART_KEPT_BACK_PX: usize = 1_000_000;
-/// The most pixels the pictures of a set may have in their files, together, each counted when it is read. A picture past
-/// it is left as a fill of its material's colour.
-const ART_READ_PX: usize = 16_000_000_000;
+/// The most pixels the pictures of a set may have in their files, together, each counted when it is read (some 300 photos of
+/// 12 megapixels). A picture past it is left as a fill of its material's colour.
+const ART_READ_PX: usize = 4_000_000_000;
+/// The most pixels of pictures kept as they were read, for the other pages of a set.
+const ART_KEEP_PX: usize = 48_000_000;
 
 /// What the pictures of the drawings made together (a set of sheets) may hold, and the ones already read. In `Pens`.
 #[derive(Debug)]
@@ -523,6 +525,7 @@ struct Art {
     /// drawings with pictures still to come
     views: usize,
     read: usize,
+    keep: usize,
     pictures: std::collections::HashMap<ArtKey, std::sync::Arc<image::RgbImage>>,
 }
 
@@ -545,7 +548,7 @@ impl ArtPool {
     /// For `views` drawings with pictures.
     pub fn of(views: usize) -> Self {
         let views = views.max(1);
-        ArtPool(std::sync::Mutex::new(Art { left: ART_SET_PX.min(ART_VIEW_PX.saturating_mul(views)), views, read: ART_READ_PX, pictures: Default::default() }))
+        ArtPool(std::sync::Mutex::new(Art { left: ART_SET_PX.min(ART_VIEW_PX.saturating_mul(views)), views, read: ART_READ_PX, keep: if views > 1 { ART_KEEP_PX } else { 0 }, pictures: Default::default() }))
     }
     fn lock(&self) -> std::sync::MutexGuard<'_, Art> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
@@ -560,24 +563,44 @@ impl ArtPool {
         a.views = others.max(1);
         got
     }
-    /// The picture `w` by `h` pixels, read from its file at most once for each time it has to be bigger than before.
+    /// The picture `w` by `h` pixels. In a set it is kept as it was read, while there is room, so a page that shows it
+    /// bigger than the last one doesn't read its file again. Past what may be read, the best copy there is.
     fn picture(&self, key: ArtKey, data: &str, native: (u32, u32), w: u32, h: u32) -> Option<std::sync::Arc<image::RgbImage>> {
-        let shrunk = |img: &image::RgbImage| std::sync::Arc::new(image::imageops::thumbnail(img, w.min(img.width()), h.min(img.height())));
-        {
+        let fit = |img: std::sync::Arc<image::RgbImage>| {
+            let (w, h) = (w.min(img.width()), h.min(img.height()));
+            if img.dimensions() == (w, h) { img } else { std::sync::Arc::new(image::imageops::thumbnail(&*img, w, h)) }
+        };
+        crate::deadline::poll();
+        let had = {
             let mut a = self.lock();
-            if let Some(img) = a.pictures.get(&key).filter(|i| i.width() >= w && i.height() >= h).cloned() {
-                drop(a);
-                return Some(if img.dimensions() == (w, h) { img } else { shrunk(&img) });
-            }
+            let had = a.pictures.get(&key).cloned();
             let px = native.0 as usize * native.1 as usize;
-            if px > a.read {
-                return None;
+            let enough = had.as_ref().is_some_and(|i| i.width() >= w && i.height() >= h);
+            if enough {
+                had
+            } else if px > a.read {
+                Some(had?)
+            } else {
+                a.read -= px;
+                None
             }
-            a.read -= px;
+        };
+        if let Some(img) = had {
+            return Some(fit(img));
         }
-        let img = crate::texmap::decode_capped(data).ok()?;
-        let img = if img.dimensions() == (w, h) { std::sync::Arc::new(img) } else { shrunk(&img) };
-        self.lock().pictures.insert(key, img.clone());
+        let read = std::sync::Arc::new(crate::texmap::decode_capped(data).ok()?);
+        let img = fit(read.clone());
+        let mut a = self.lock();
+        let size = read.width() as usize * read.height() as usize;
+        let whole = size <= a.keep;
+        let kept = if whole { read } else { img.clone() };
+        // (another page may have read it meanwhile)
+        if a.pictures.get(&key).is_none_or(|i| i.width() < kept.width() || i.height() < kept.height()) {
+            if whole {
+                a.keep -= size;
+            }
+            a.pictures.insert(key, kept);
+        }
         Some(img)
     }
 }
@@ -870,4 +893,53 @@ fn raster(cv: &mut Cv, m: &Model, v: &ViewportSpec, pens: &Pens, sec: Option<(DV
     }
     let img = render::render(m, &o);
     cv.push(Prim::Group(Group { clip: Some([v.x, v.y, v.w, v.h]), alt: None, opacity: 1.0, children: std::sync::Arc::new(vec![Prim::Image(ImagePrim::new(img, [v.x, v.y, v.w, v.h]))]) }));
+}
+
+#[cfg(test)]
+mod art_tests {
+    use super::*;
+    use base64::Engine as _;
+
+    fn picture(side: u32, shade: u8) -> String {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::GrayImage::from_pixel(side, side, image::Luma([shade])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png.into_inner()))
+    }
+
+    /// 0.3.28 security round 2: a picture shown a little bigger on each page was read from its file for every page.
+    #[test]
+    fn a_picture_that_grows_from_page_to_page_is_read_once() {
+        let pool = ArtPool::of(200);
+        let data = picture(1000, 90);
+        for w in 100..300 {
+            let img = pool.picture(art_key(&data), &data, (1000, 1000), w, w).unwrap();
+            assert_eq!(img.dimensions(), (w, w));
+        }
+        assert_eq!(pool.lock().read, ART_READ_PX - 1_000_000);
+    }
+
+    /// Past what may be read, a picture is shown from the copy there is, and one never read isn't shown.
+    #[test]
+    fn past_what_may_be_read_the_best_copy_is_used() {
+        let pool = ArtPool::of(1);
+        let (a, b) = (picture(200, 10), picture(200, 20));
+        assert_eq!(pool.picture(art_key(&a), &a, (200, 200), 50, 50).unwrap().width(), 50);
+        pool.lock().read = 0;
+        assert_eq!(pool.picture(art_key(&a), &a, (200, 200), 120, 120).unwrap().width(), 50);
+        assert!(pool.picture(art_key(&b), &b, (200, 200), 50, 50).is_none());
+    }
+
+    /// Only so many are kept as they were read; the rest at the size they were asked for.
+    #[test]
+    fn what_is_kept_whole_has_a_limit() {
+        let pool = ArtPool::of(9);
+        pool.lock().keep = 100_000;
+        for shade in 0..5 {
+            let d = picture(200, shade);
+            pool.picture(art_key(&d), &d, (200, 200), 20, 20).unwrap();
+        }
+        let a = pool.lock();
+        assert_eq!(a.pictures.values().filter(|i| i.width() == 200).count(), 2);
+        assert_eq!(a.pictures.values().filter(|i| i.width() == 20).count(), 3);
+    }
 }

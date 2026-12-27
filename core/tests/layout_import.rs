@@ -221,6 +221,33 @@ fn a_picture_at_many_sizes_is_read_and_written_once() {
     assert!(svg.matches("<image ").count() <= 12 && svg.matches("<use ").count() + svg.matches("<image ").count() >= n);
 }
 
+/// A picture shown a little bigger on each page has the pixels each page shows (that it is read once for them all is
+/// tested beside `ArtPool`).
+#[test]
+fn a_picture_that_grows_from_page_to_page_keeps_its_pixels() {
+    let mut png = Vec::new();
+    image::GrayImage::from_pixel(9000, 9000, image::Luma([90])).write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    let mut e = Engine::new();
+    let one = |k: usize| format!(r#"<e:image id="i"><e:imageFileReference r:id="im"/><e:rectangleBase x="0.5" y="0.5" width="{w}" height="{w}"/></e:image>"#, w = 0.3 + k as f64 * 0.5);
+    let pages = 12;
+    for k in 0..pages {
+        let r = import(&mut e, &pkg(&one(k), &["i"], 1, Some(&png)), json!({}));
+        assert_eq!(r["images"], 1, "{r}");
+    }
+    let specs: Vec<_> = e.model.sheets.keys().map(|s| sketchcraft::commands::saved_page(&e.model, *s)).collect();
+    assert_eq!(specs.len(), pages);
+    let doc = sketchcraft::draft::sheet::build_with(&e.model, "letter", "x", specs, false, &[], "", false).unwrap();
+    // each has the pixels its own page shows
+    for p in &doc.pages {
+        let mut out = Vec::new();
+        flat(&p.items, &mut out);
+        let i = out.iter().find_map(|p| if let Prim::Image(i) = p { Some(i) } else { None }).expect("the picture");
+        let need = i.rect[2] * 12.0;
+        // (as many as it needs, and less than double)
+        assert!(i.rgb.width() as f64 >= need.min(2048.0) - 2.0 && (i.rgb.width() as f64) < need * 2.0 + 2.0, "{} for {need}", i.rgb.width());
+    }
+}
+
 /// What a turned picture's box covers past the picture shows on screen and in an SVG, as in a PDF.
 #[test]
 fn past_a_turned_picture_the_page_shows_through() {
