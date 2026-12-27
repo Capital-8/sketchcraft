@@ -6,9 +6,16 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Native Windows ARM64 builds.** An installer, portable ZIP and command-line build for Windows on Arm.
+
 ### Changed
 - **The Outliner goes to what you pick.** Click a group or component in the model and the Outliner opens the groups around it
   and scrolls to its row. Thanks to needbrew. (#1011)
+
+### Fixed
+- **Simplify after opening a heavy file.** The window that offers to simplify it could open with nothing to work on, show an
+  error and say "Counting triangles…" for good. It now always works on the model you opened. Thanks to Praveenduddu. (#1012)
 
 ## [0.3.28] - 2026-12-27
 

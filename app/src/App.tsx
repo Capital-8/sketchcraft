@@ -419,7 +419,8 @@ function ModelingApp() {
     return () => window.removeEventListener(EDIT_LOFT_EVENT, open);
   }, []);
   const [showRoundCorner, setShowRoundCorner] = useState(false);
-  const [showSimplify, setShowSimplify] = useState(false);
+  // what the Simplify window works on, kept apart from the selection: opening a file clears that right after it asks for the window (#1012)
+  const [simplifying, setSimplifying] = useState<Sel | null>(null);
   const [joint, setJoint] = useState<{ kind: JointKind; boards: [number, number] } | null>(null);
   const { t: tr } = useLocale();
   // the latest wording, for callbacks that must keep their identity
@@ -897,7 +898,7 @@ function ModelingApp() {
   const [importReport, setImportReport] = useState<NamedReport | null>(null);
   // a LayOut document opened: show its pages in the Layout workspace (the workspace switch itself is set up below)
   const openLayoutRef = useRef<() => void>(() => {});
-  const { file, importFile, dropFiles, runTemplate, openExample, openPath } = useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, doc: docFile, setSel, onReport: setImportReport, onHeavy: (id) => { setSel({ ...EMPTY, instances: [id] }); setShowSimplify(true); }, onLayout: () => openLayoutRef.current() });
+  const { file, importFile, dropFiles, runTemplate, openExample, openPath } = useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, doc: docFile, setSel, onReport: setImportReport, onHeavy: (id) => { const heavy = { ...EMPTY, instances: [id] }; setSel(heavy); setSimplifying(heavy); }, onLayout: () => openLayoutRef.current() });
 
   const [change, setChange] = useState<FileChange | null>(null);
   const [watch] = useState(() => fileWatch(docFile, () => !inWasm && !onMobileApp && !currentRoom() && !document.hidden, exec, setChange));
@@ -1062,7 +1063,7 @@ function ModelingApp() {
   // Round corner: edges or faces picked, then radius, segments and mode
   const askRoundCorner = () => (canRound(sel) ? setShowRoundCorner(true) : say(tr("round.pick"), true));
   // Simplify: cut the triangles of the picked groups, components or faces (#32)
-  const askSimplify = () => (canSimplify(sel) ? setShowSimplify(true) : say(tr("simplify.pick"), true));
+  const askSimplify = () => (canSimplify(sel) ? setSimplifying(sel) : say(tr("simplify.pick"), true));
   // Railing and Profile sweep (#30): along the picked edges, with the settings in the Arch panel; each keeps its settings
   const askRailing = async () => {
     if (!sel.edges.length) return say(tr("asm.pickEdges"), true);
@@ -3144,7 +3145,7 @@ function ModelingApp() {
             onClose={() => setJoint(null)}
           />
         )}
-        {showSimplify && <SimplifyDialog sel={sel} run={run} look={pictureOf} onSay={say} onDone={() => setSel(EMPTY)} onClose={() => setShowSimplify(false)} />}
+        {simplifying && <SimplifyDialog sel={simplifying} run={run} look={pictureOf} onSay={say} onDone={() => setSel(EMPTY)} onClose={() => setSimplifying(null)} />}
         {showRoundCorner && <RoundCornerDialog sel={sel} units={scene?.units || "m"} run={run} onSay={say} onDone={() => setSel(EMPTY)} onClose={() => setShowRoundCorner(false)} />}
         {showCutPlan && <CutPlanDialog sel={sel} units={scene?.units || "m"} run={run} onSay={say} onClose={() => setShowCutPlan(false)} />}
         {showPrintCheck && (
