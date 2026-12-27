@@ -159,6 +159,11 @@ jobs:
             args: --target universal-apple-darwin
           - platform: windows-latest
             args: ""
+            portable-arch: x64
+          - platform: windows-11-arm
+            args: --target aarch64-pc-windows-msvc --bundles nsis
+            target: aarch64-pc-windows-msvc
+            portable-arch: arm64
           - platform: ubuntu-22.04
             args: ""
           # Linux arm64 (Raspberry Pi 5, Ampere, Snapdragon laptops), built natively: Tauri's AppImage tooling
@@ -180,7 +185,7 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libudev-dev patchelf
       - uses: dtolnay/rust-toolchain@263313d2989f864a2b8613f97277288638e7d8f8 # rust 1.99.1 (its version branch)
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target || '' }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -220,20 +225,33 @@ jobs:
       # Windows: the app as a ZIP too, to run from any folder (no installer).
       # PORTABLE.txt tells it to offer the new ZIP instead of installing updates.
       - name: Portable ZIP (Windows)
-        if: matrix.platform == 'windows-latest'
+        if: matrix.portable-arch != ''
         shell: pwsh
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+          PORTABLE_ARCH: ${{ matrix.portable-arch }}
         run: |
           $v = (Get-Content app/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $buildDir = if ($env:BUILD_TARGET) { "target/$env:BUILD_TARGET/release" } else { "target/release" }
+          $exe = "$buildDir/sketchcraft-app.exe"
+          if ($env:PORTABLE_ARCH -eq 'arm64') {
+            $bytes = [IO.File]::ReadAllBytes((Resolve-Path $exe).Path)
+            $peOffset = [BitConverter]::ToInt32($bytes, 0x3c)
+            if ([BitConverter]::ToUInt32($bytes, $peOffset) -ne 0x4550 -or
+                [BitConverter]::ToUInt16($bytes, $peOffset + 4) -ne 0xaa64) {
+              throw "Expected an ARM64 Windows executable at $exe"
+            }
+          }
           New-Item -ItemType Directory -Force portable/SketchCraft | Out-Null
-          Copy-Item target/release/sketchcraft-app.exe portable/SketchCraft/SketchCraft.exe
+          Copy-Item $exe portable/SketchCraft/SketchCraft.exe
           Set-Content portable/SketchCraft/PORTABLE.txt "SketchCraft runs from this folder: unzip anywhere and open SketchCraft.exe. It needs Microsoft Edge WebView2, which Windows 10 and 11 include. When a new version is out, SketchCraft links to the newest portable ZIP."
           New-Item -ItemType Directory -Force extras | Out-Null
-          Compress-Archive -Path portable/SketchCraft -DestinationPath "extras/SketchCraft_${v}_x64_portable.zip"
+          Compress-Archive -Path portable/SketchCraft -DestinationPath "extras/SketchCraft_${v}_${env:PORTABLE_ARCH}_portable.zip"
       - name: Keep the portable ZIP for the release
-        if: matrix.platform == 'windows-latest'
+        if: matrix.portable-arch != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: extras-portable
+          name: extras-portable-${{ matrix.portable-arch }}
           path: extras/*.zip
           if-no-files-found: error
           retention-days: 1
@@ -253,6 +271,7 @@ jobs:
           case "$PLATFORM" in
             macos-latest)   names=("${p}.app.tar.gz" "${p}_universal.app.tar.gz" "${p}_${v}_universal.dmg") ;;
             windows-latest) names=("${p}_${v}_x64-setup.exe" "${p}_${v}_x64_en-US.msi") ;;
+            windows-11-arm) names=("${p}_${v}_arm64-setup.exe") ;;
             ubuntu-22.04)   names=("${p}_${v}_amd64.AppImage" "${p}_${v}_amd64.deb" "${p}-${v}-1.x86_64.rpm") ;;
             ubuntu-22.04-arm) names=("${p}_${v}_aarch64.AppImage" "${p}_${v}_arm64.deb" "${p}-${v}-1.aarch64.rpm") ;;
             *) echo "::error::unknown platform"; exit 1 ;;
@@ -397,6 +416,10 @@ jobs:
           path: bundles/windows
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: bundles-windows-11-arm
+          path: bundles/windows-arm64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
           name: bundles-ubuntu-22.04
           path: bundles/linux
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -525,18 +548,36 @@ jobs:
           - os: windows-latest
             name: sketchcraft-cli-windows-x64
             bin: sketchcraft.exe
+          - os: windows-11-arm
+            name: sketchcraft-cli-windows-arm64
+            bin: sketchcraft.exe
+            target: aarch64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@263313d2989f864a2b8613f97277288638e7d8f8 # rust 1.99.1 (its version branch)
-      - run: cargo build --locked --release -p sketchcraft-core
+        with:
+          targets: ${{ matrix.target || '' }}
+      - run: cargo build --locked --release -p sketchcraft-core ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+      - name: Run the Windows ARM64 CLI
+        if: matrix.os == 'windows-11-arm'
+        shell: pwsh
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+        run: |
+          $result = '{"cmd":"rect","from":[0,0,0],"to":[8,12,0]}' | & "./target/$env:BUILD_TARGET/release/sketchcraft.exe" serve
+          if ($LASTEXITCODE -ne 0 -or -not ($result | ConvertFrom-Json).ok) {
+            throw "SketchCraft could not draw a rectangle. Output was $result"
+          }
       - name: Package
         shell: bash
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
         run: |
           mkdir dist extras
-          cp target/release/${{ matrix.bin }} dist/
+          cp "target/${BUILD_TARGET:+$BUILD_TARGET/}release/${{ matrix.bin }}" dist/
           # the denoiser's network is Intel's work, under the Apache License 2.0: its notice goes along
           cp app/src/licenses/open-image-denoise.txt dist/THIRD-PARTY-LICENSES.txt
           cd dist && 7z a ../extras/${{ matrix.name }}.zip ${{ matrix.bin }} THIRD-PARTY-LICENSES.txt >/dev/null || zip ../extras/${{ matrix.name }}.zip ${{ matrix.bin }} THIRD-PARTY-LICENSES.txt
