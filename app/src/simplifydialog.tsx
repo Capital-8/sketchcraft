@@ -12,7 +12,7 @@ import { aimFor, count, countCommand, countedTriangles, HEAVY_TRIANGLES, parsePe
 
 export function SimplifyDialog({ sel: opened, run, look, onClose, onSay, onDone, start = 10 }: { sel: Sel; run: Run; /** a picture of what is picked */ look: (sel: Sel) => string | null; onClose: () => void; onSay: (text: string, bad?: boolean) => void; onDone: () => void; start?: number }) {
   const { t, language } = useLocale();
-  // what was picked when it opened (an import that opens it clears the selection afterwards)
+  // what it was opened on, whatever is picked later
   const [sel] = useState(opened);
   const [triangles, setTriangles] = useState<number | null>(null);
   const [text, setText] = useState(String(start));
@@ -122,10 +122,13 @@ export function SimplifyDialog({ sel: opened, run, look, onClose, onSay, onDone,
       className="simplify"
       picture={
         <SheetPicture src={picture}>
-          <span data-field="simplify-now">
-            {triangles == null ? t("simplify.counting") : t("simplify.now").replace("{n}", () => count(triangles, language))}
-            {triangles != null && triangles >= HEAVY_TRIANGLES && <> {t("simplify.heavy")}</>}
-          </span>
+          {/* a count that failed is over: the reason is beside it, and nothing says it is still counting */}
+          {(triangles != null || !error) && (
+            <span data-field="simplify-now">
+              {triangles == null ? t("simplify.counting") : t("simplify.now").replace("{n}", () => count(triangles, language))}
+              {triangles != null && triangles >= HEAVY_TRIANGLES && <> {t("simplify.heavy")}</>}
+            </span>
+          )}
           {after != null && (
             <span data-field="simplify-after">
               <b>{t("simplify.after").replace("{n}", () => count(after, language))}</b>
