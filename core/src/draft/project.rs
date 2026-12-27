@@ -450,7 +450,7 @@ pub(super) fn view(cv: &mut Cv, m: &Model, bm: &Model, v: &ViewportSpec, pens: &
     let rect = [v.x, v.y, v.w, v.h];
     let hv = View { m, proj: proj.clone(), rect, clip: sec.or_else(|| clip_of(v)), beyond: v.beyond, pens, inject_panic: false, cover: true };
     let lines = hv.lines()?;
-    let art = if v.page_art && !pens.blueprint { page_art(m, &proj, rect) } else { Vec::new() };
+    let art = if v.page_art && !pens.blueprint { page_art(m, &proj, rect, &pens.art) } else { Vec::new() };
     cv.clipped(v.x * PT, y(v.y + v.h), v.w * PT, v.h * PT, |cv| {
         cv.out.extend(art);
         cv.out.extend(lines);
@@ -501,9 +501,116 @@ pub(super) fn view(cv: &mut Cv, m: &Model, bm: &Model, v: &ViewportSpec, pens: &
 /// Pixels per paper millimetre a page's picture is drawn at, and the most along a side.
 const ART_PX_PER_MM: f64 = 12.0;
 const ART_MAX_PX: f64 = 4000.0;
-/// The most pixels the pictures of one page are held in, read or redrawn. A picture past it is drawn as white paper, and
-/// one that has to be redrawn with little left is drawn coarser.
-const ART_TOTAL_PX: usize = 64_000_000;
+/// The least a turned picture is drawn at: its edges must look straight, however few pixels it has itself.
+const ART_LEAST_PX_PER_MM: f64 = 6.0;
+/// The most pixels the pictures of one drawing are held in, read or redrawn, and those of a whole set of sheets. Past it
+/// they are held coarser, all alike.
+const ART_VIEW_PX: usize = 64_000_000;
+const ART_SET_PX: usize = 192_000_000;
+/// What each drawing still to come in a set can count on.
+const ART_KEPT_BACK_PX: usize = 1_000_000;
+/// The most pixels the pictures of a set may have in their files, together, each counted when it is read (some 300 photos of
+/// 12 megapixels). A picture past it is left as a fill of its material's colour.
+const ART_READ_PX: usize = 4_000_000_000;
+/// The most pixels of pictures kept as they were read, for the other pages of a set.
+const ART_KEEP_PX: usize = 48_000_000;
+
+/// What the pictures of the drawings made together (a set of sheets) may hold, and the ones already read. In `Pens`.
+#[derive(Debug)]
+pub struct ArtPool(std::sync::Mutex<Art>);
+
+#[derive(Debug)]
+struct Art {
+    left: usize,
+    /// drawings with pictures still to come
+    views: usize,
+    read: usize,
+    keep: usize,
+    /// the pictures refused because `read` ran out
+    short: std::collections::HashSet<ArtKey>,
+    pictures: std::collections::HashMap<ArtKey, std::sync::Arc<image::RgbImage>>,
+}
+
+/// A picture by what is in it: the same one may be in several materials.
+type ArtKey = (u64, usize);
+fn art_key(data: &str) -> ArtKey {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    data.hash(&mut h);
+    (h.finish(), data.len())
+}
+
+impl Default for ArtPool {
+    fn default() -> Self {
+        ArtPool::of(1)
+    }
+}
+
+impl ArtPool {
+    /// For `views` drawings with pictures.
+    pub fn of(views: usize) -> Self {
+        let views = views.max(1);
+        ArtPool(std::sync::Mutex::new(Art { left: ART_SET_PX.min(ART_VIEW_PX.saturating_mul(views)), views, read: ART_READ_PX, keep: if views > 1 { ART_KEEP_PX } else { 0 }, short: Default::default(), pictures: Default::default() }))
+    }
+    fn lock(&self) -> std::sync::MutexGuard<'_, Art> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// How many pictures were past what may be read: they are left out, or coarser than their page shows.
+    pub fn short(&self) -> usize {
+        self.lock().short.len()
+    }
+    /// Set pixels aside for one drawing that would like `wanted`: as many as it gets.
+    fn take(&self, wanted: f64) -> usize {
+        let mut a = self.lock();
+        let others = a.views.saturating_sub(1);
+        let share = (a.left / a.views.max(1)).max(a.left.saturating_sub(others * ART_KEPT_BACK_PX)).min(ART_VIEW_PX);
+        let got = share.min(wanted.ceil() as usize);
+        a.left -= got;
+        a.views = others.max(1);
+        got
+    }
+    /// The picture `w` by `h` pixels. In a set it is kept as it was read, while there is room, so a page that shows it
+    /// bigger than the last one doesn't read its file again. Past what may be read, the best copy there is.
+    fn picture(&self, key: ArtKey, data: &str, native: (u32, u32), w: u32, h: u32) -> Option<std::sync::Arc<image::RgbImage>> {
+        let fit = |img: std::sync::Arc<image::RgbImage>| {
+            let (w, h) = (w.min(img.width()), h.min(img.height()));
+            if img.dimensions() == (w, h) { img } else { std::sync::Arc::new(image::imageops::thumbnail(&*img, w, h)) }
+        };
+        crate::deadline::poll();
+        let had = {
+            let mut a = self.lock();
+            let had = a.pictures.get(&key).cloned();
+            let px = native.0 as usize * native.1 as usize;
+            let enough = had.as_ref().is_some_and(|i| i.width() >= w && i.height() >= h);
+            if enough {
+                had
+            } else if px > a.read {
+                a.short.insert(key);
+                Some(had?)
+            } else {
+                a.read -= px;
+                None
+            }
+        };
+        if let Some(img) = had {
+            return Some(fit(img));
+        }
+        let read = std::sync::Arc::new(crate::texmap::decode_capped(data).ok()?);
+        let img = fit(read.clone());
+        let mut a = self.lock();
+        let size = read.width() as usize * read.height() as usize;
+        let whole = size <= a.keep;
+        let kept = if whole { read } else { img.clone() };
+        // (another page may have read it meanwhile)
+        if a.pictures.get(&key).is_none_or(|i| i.width() < kept.width() || i.height() < kept.height()) {
+            if whole {
+                a.keep -= size;
+            }
+            a.pictures.insert(key, kept);
+        }
+        Some(img)
+    }
+}
 
 /// Where a face lies on the page: its rings and the box around them. None when it is outside `rect`.
 type Laid = (Vec<Vec<[f64; 2]>>, [f64; 2], [f64; 2]);
@@ -549,48 +656,94 @@ fn picture_need(ring: &[[f64; 2]], uv: &[[f64; 2]]) -> [f64; 2] {
     [side(t2[1], t1[1]), side(t2[0], t1[0])]
 }
 
+/// Does the picture stand straight on the box `lo`..`hi`, whole and the right way up?
+fn stands_straight(ring: &[[f64; 2]], uv: &[[f64; 2]], lo: [f64; 2], hi: [f64; 2]) -> bool {
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
+    ring.len() == 4 && ring.iter().zip(uv).all(|(p, t)| near((p[0] - lo[0]) / (hi[0] - lo[0]), t[0]) && near((hi[1] - p[1]) / (hi[1] - lo[1]), t[1]))
+}
+
+/// The part of the box `lo`..`hi` inside `rect`.
+fn inside(lo: [f64; 2], hi: [f64; 2], rect: [f64; 4]) -> ([f64; 2], [f64; 2]) {
+    ([lo[0].max(rect[0]), lo[1].max(rect[1])], [hi[0].min(rect[0] + rect[2]), hi[1].min(rect[1] + rect[3])])
+}
+
+/// The pixels a turned picture is drawn with on the box `lo`..`hi`, `per_mm` to the millimetre.
+fn turned_size(lo: [f64; 2], hi: [f64; 2], per_mm: f64) -> [f64; 2] {
+    [0, 1].map(|a| ((hi[a] - lo[a]) * per_mm).floor().clamp(1.0, ART_MAX_PX))
+}
+
+/// One picture on a page: what it is, its size in its file, and the most pixels it is shown with anywhere on the page.
+struct Shown<'a> {
+    data: &'a str,
+    native: (u32, u32),
+    need: [f64; 2],
+}
+
+impl Shown<'_> {
+    /// How many pixels a side a turned one is worth drawing with: no more than twice its own.
+    fn per_mm(&self, need: [f64; 2]) -> f64 {
+        let own = (self.native.0 as f64 / need[0]).max(self.native.1 as f64 / need[1]);
+        (2.0 * own * ART_PX_PER_MM).clamp(ART_LEAST_PX_PER_MM, ART_PX_PER_MM)
+    }
+    fn size(&self, detail: f64) -> (u32, u32) {
+        let side = |own: u32, need: f64| (own.min(crate::texmap::MAX_RENDER_SIDE) as f64).min(need * detail).floor().max(1.0) as u32;
+        (side(self.native.0, self.need[0]), side(self.native.1, self.need[1]))
+    }
+}
+
 /// The fills and pictures of a flat page (`drafting::PAGE_ART`), in the order they were made: a later one covers an
 /// earlier one, as on the page they came from. Flat colour, no light or shadow.
-fn page_art(m: &Model, proj: &Proj, rect: [f64; 4]) -> Vec<Prim> {
+fn page_art(m: &Model, proj: &Proj, rect: [f64; 4], pool: &ArtPool) -> Vec<Prim> {
+    use std::collections::HashMap;
     let mut faces = m.world_faces();
     faces.sort_by_key(|f| f.face);
-    let mut decoded: std::collections::HashMap<String, Option<std::sync::Arc<image::RgbImage>>> = Default::default();
-    let mut left = ART_TOTAL_PX;
     let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
-    // the most pixels each picture is shown with, wherever it is on the page: it is held at that size, not at its own
-    let mut need: std::collections::HashMap<String, [f64; 2]> = Default::default();
+    // each picture once, whichever materials it is in, with the most pixels it is shown with: it is held at that size, not
+    // at its own
+    let mut keys: HashMap<&str, ArtKey> = HashMap::new();
+    let mut pictures: HashMap<ArtKey, Option<Shown>> = HashMap::new();
+    let mut turned = Vec::new();
     for f in &faces {
         crate::deadline::poll();
-        let Some((name, _)) = crate::texmap::of_face(m, f) else { continue };
+        let Some((name, t)) = crate::texmap::of_face(m, f) else { continue };
         let Some(uv) = f.material.as_ref().and_then(|n| m.materials.get(n)).and_then(|mat| picture_corners(f, mat)) else { continue };
-        let Some((rings, ..)) = laid(f, proj, rect) else { continue };
-        let n = picture_need(&rings[0], &uv);
-        let most = need.entry(name.to_string()).or_insert(n);
-        *most = [most[0].max(n[0]), most[1].max(n[1])];
+        let Some((rings, lo, hi)) = laid(f, proj, rect) else { continue };
+        let need = picture_need(&rings[0], &uv);
+        let key = *keys.entry(name).or_insert_with(|| art_key(&t.data));
+        let shown = pictures.entry(key).or_insert_with(|| Some(Shown { data: &t.data, native: crate::safety::data_url_dimensions(&t.data).ok()?, need }));
+        let Some(p) = shown else { continue };
+        p.need = [p.need[0].max(need[0]), p.need[1].max(need[1])];
+        if !stands_straight(&rings[0], &uv, lo, hi) {
+            let (lo, hi) = inside(lo, hi, rect);
+            turned.push(turned_size(lo, hi, p.per_mm(need)));
+        }
     }
+    // (a third more for the smaller copies)
+    let held = pictures.values().flatten().map(|p| { let (w, h) = p.size(1.0); w as f64 * h as f64 * 4.0 / 3.0 }).sum::<f64>();
+    let wanted = held + turned.iter().map(|[w, h]| w * h).sum::<f64>();
+    let detail = if wanted > 0.0 { (pool.take(wanted) as f64 / wanted).sqrt().min(1.0) } else { 1.0 };
+    // a picture and its halves, the half of each, and so on: one shown small many times is made small once
+    let mut halves: HashMap<(ArtKey, u32), Option<std::sync::Arc<image::RgbImage>>> = HashMap::new();
     let mut out = Vec::new();
     for f in &faces {
         crate::deadline::poll();
         let Some((rings, lo, hi)) = laid(f, proj, rect) else { continue };
         let Some(mat) = f.material.as_ref().and_then(|n| m.materials.get(n)) else { continue };
-        let picture = crate::texmap::of_face(m, f).and_then(|(name, t)| {
-            decoded
-                .entry(name.to_string())
-                .or_insert_with(|| {
-                    let mut img = (left > 0).then(|| crate::texmap::decode_capped(&t.data).ok()).flatten()?;
-                    let most = need.get(name).copied().unwrap_or([f64::INFINITY; 2]);
-                    let (w, h) = ((img.width() as f64).min(most[0]) as u32, (img.height() as f64).min(most[1]) as u32);
-                    if (w, h) != img.dimensions() {
-                        img = image::imageops::thumbnail(&img, w, h);
-                    }
-                    left = left.saturating_sub(img.width() as usize * img.height() as usize);
-                    Some(std::sync::Arc::new(img))
-                })
-                .clone()
+        let picture = crate::texmap::of_face(m, f).and_then(|(name, _)| {
+            let uv = picture_corners(f, mat)?;
+            let key = *keys.get(name)?;
+            let p = pictures.get(&key)?.as_ref()?;
+            let need = picture_need(&rings[0], &uv);
+            let (w, h) = p.size(detail);
+            let half = (0..12).take_while(|k| (w >> (k + 1)) as f64 >= need[0] * detail && (h >> (k + 1)) as f64 >= need[1] * detail).count() as u32;
+            let whole = halves.entry((key, 0)).or_insert_with(|| pool.picture(key, p.data, p.native, w, h)).clone()?;
+            let img = halves.entry((key, half)).or_insert_with(|| Some(std::sync::Arc::new(image::imageops::thumbnail(&*whole, w >> half, h >> half)))).clone()?;
+            Some((img, uv, p.per_mm(need) * detail))
         });
-        let prim = match (picture, picture_corners(f, mat)) {
-            (Some(img), Some(uv)) => Prim::Image(placed_picture(&img, &rings[0], &uv, lo, hi, &mut left)),
-            _ => {
+        let prim = match picture {
+            Some((img, uv, _)) if stands_straight(&rings[0], &uv, lo, hi) => Prim::Image(ImagePrim { rgb: img, rect: [lo[0], lo[1], hi[0] - lo[0], hi[1] - lo[1]], jpeg: None, alpha: None }),
+            Some((img, uv, per_mm)) => Prim::Image(turned_picture(&img, &rings[0], &uv, inside(lo, hi, rect), per_mm)),
+            None => {
                 let mut segs = Vec::new();
                 for r in rings.iter().filter(|r| r.len() >= 3) {
                     segs.extend(r.iter().enumerate().map(|(i, p)| if i == 0 { Seg::M(*p) } else { Seg::L(*p) }));
@@ -604,27 +757,12 @@ fn page_art(m: &Model, proj: &Proj, rect: [f64; 4]) -> Vec<Prim> {
     out
 }
 
-/// A picture as it lies on the page, filling the box `lo`..`hi` around `ring`. One that stands straight is used as it
-/// is (made smaller when it has more pixels than the page can show); a turned one, or a
-/// piece of one, is drawn into its box, see-through where the box reaches past it. `left` is how many pixels the page may still make.
-fn placed_picture(img: &std::sync::Arc<image::RgbImage>, ring: &[[f64; 2]], uv: &[[f64; 2]], lo: [f64; 2], hi: [f64; 2], left: &mut usize) -> ImagePrim {
+/// A turned picture, or a piece of one, drawn into the box `lo`..`hi` (what the page shows of it), `per_mm` pixels to the
+/// millimetre and see-through where the box reaches past it.
+fn turned_picture(img: &image::RgbImage, ring: &[[f64; 2]], uv: &[[f64; 2]], (lo, hi): ([f64; 2], [f64; 2]), per_mm: f64) -> ImagePrim {
     let size = [hi[0] - lo[0], hi[1] - lo[1]];
     let rect = [lo[0], lo[1], size[0], size[1]];
-    let full = size.map(|s| (s * ART_PX_PER_MM).ceil().clamp(1.0, ART_MAX_PX));
-    let coarser = (*left as f64 / (full[0] * full[1])).sqrt().min(1.0);
-    let most = full.map(|n| (n * coarser).floor().max(1.0) as u32);
-    let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
-    let straight = ring.len() == 4 && ring.iter().zip(uv).all(|(p, t)| near((p[0] - lo[0]) / size[0], t[0]) && near((hi[1] - p[1]) / size[1], t[1]));
-    if straight && img.width() as f64 <= full[0] && img.height() as f64 <= full[1] {
-        return ImagePrim { rgb: img.clone(), rect, jpeg: None, alpha: None };
-    }
-    let mut spend = |w: u32, h: u32| *left = left.saturating_sub(w as usize * h as usize);
-    if straight {
-        let (w, h) = (img.width().min(most[0]), img.height().min(most[1]));
-        spend(w, h);
-        return ImagePrim::new(image::imageops::thumbnail(&**img, w, h), rect);
-    }
-    spend(most[0], most[1]);
+    let most = turned_size(lo, hi, per_mm).map(|n| n as u32);
     // three corners fix a flat map from the page to the picture: the first, the one furthest from it, and the one that
     // makes the biggest triangle with them (a cut face can have corners in line)
     let from = |i: usize| [ring[i][0] - ring[0][0], ring[i][1] - ring[0][1]];
@@ -762,4 +900,55 @@ fn raster(cv: &mut Cv, m: &Model, v: &ViewportSpec, pens: &Pens, sec: Option<(DV
     }
     let img = render::render(m, &o);
     cv.push(Prim::Group(Group { clip: Some([v.x, v.y, v.w, v.h]), alt: None, opacity: 1.0, children: std::sync::Arc::new(vec![Prim::Image(ImagePrim::new(img, [v.x, v.y, v.w, v.h]))]) }));
+}
+
+#[cfg(test)]
+mod art_tests {
+    use super::*;
+    use base64::Engine as _;
+
+    fn picture(side: u32, shade: u8) -> String {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::GrayImage::from_pixel(side, side, image::Luma([shade])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png.into_inner()))
+    }
+
+    /// 0.3.28 security round 2: a picture shown a little bigger on each page was read from its file for every page.
+    #[test]
+    fn a_picture_that_grows_from_page_to_page_is_read_once() {
+        let pool = ArtPool::of(200);
+        let data = picture(1000, 90);
+        for w in 100..300 {
+            let img = pool.picture(art_key(&data), &data, (1000, 1000), w, w).unwrap();
+            assert_eq!(img.dimensions(), (w, w));
+        }
+        assert_eq!(pool.lock().read, ART_READ_PX - 1_000_000);
+    }
+
+    /// Past what may be read, a picture is shown from the copy there is, and one never read isn't shown.
+    #[test]
+    fn past_what_may_be_read_the_best_copy_is_used() {
+        let pool = ArtPool::of(1);
+        let (a, b) = (picture(200, 10), picture(200, 20));
+        assert_eq!(pool.picture(art_key(&a), &a, (200, 200), 50, 50).unwrap().width(), 50);
+        pool.lock().read = 0;
+        assert_eq!(pool.picture(art_key(&a), &a, (200, 200), 120, 120).unwrap().width(), 50);
+        assert_eq!(pool.short(), 1);
+        assert!(pool.picture(art_key(&b), &b, (200, 200), 50, 50).is_none());
+        assert_eq!(pool.short(), 2, "both are told of");
+    }
+
+    /// Only so many are kept as they were read; the rest at the size they were asked for.
+    #[test]
+    fn what_is_kept_whole_has_a_limit() {
+        let pool = ArtPool::of(9);
+        pool.lock().keep = 100_000;
+        for shade in 0..5 {
+            let d = picture(200, shade);
+            pool.picture(art_key(&d), &d, (200, 200), 20, 20).unwrap();
+        }
+        let a = pool.lock();
+        assert_eq!(a.pictures.values().filter(|i| i.width() == 200).count(), 2);
+        assert_eq!(a.pictures.values().filter(|i| i.width() == 20).count(), 3);
+    }
 }

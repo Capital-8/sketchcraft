@@ -79,6 +79,8 @@ struct W {
     limit: usize,
     truncated: bool,
     c: Counts,
+    /// the pictures encoded so far, by their pixels: one placed many times is encoded once
+    encoded: std::collections::HashMap<(usize, usize), Option<std::sync::Arc<String>>>,
 }
 
 impl W {
@@ -139,10 +141,8 @@ impl W {
                 Prim::Image(img) => {
                     // a picture that can't fit even well compressed isn't encoded at all
                     let png = if self.pictures + img.rgb.as_raw().len() / 64 <= PICTURE_LIMIT {
-                        let mut png = Vec::new();
-                        use image::ImageEncoder;
-                        let enc = image::codecs::png::PngEncoder::new(&mut png);
-                        enc.write_image(img.rgb.as_raw(), img.rgb.width(), img.rgb.height(), image::ExtendedColorType::Rgb8).ok().map(|_| base64::engine::general_purpose::STANDARD.encode(&png))
+                        let encode = || img.png().map(|p| std::sync::Arc::new(base64::engine::general_purpose::STANDARD.encode(&p)));
+                        self.encoded.entry(img.pixels()).or_insert_with(encode).clone()
                     } else {
                         None
                     };
@@ -150,7 +150,7 @@ impl W {
                     if self.room(png.as_ref().map_or(0, |p| p.len()) + 64) {
                         self.pictures += png.as_ref().map_or(0, |p| p.len());
                         self.c.images += 1;
-                        out.push(json!({"k": "i", "rect": img.rect.iter().map(|v| num(*v)).collect::<Vec<_>>(), "png": png}));
+                        out.push(json!({"k": "i", "rect": img.rect.iter().map(|v| num(*v)).collect::<Vec<_>>(), "png": png.as_deref()}));
                     }
                 }
                 Prim::Group(g) => {
@@ -195,7 +195,7 @@ impl W {
 
 /// The page as JSON (see the module's doc), within `limit` bytes (`LIMIT` when None).
 pub fn page(p: &Page, limit: Option<usize>) -> Value {
-    let mut w = W { used: 0, pictures: 0, limit: limit.unwrap_or(LIMIT), truncated: false, c: Counts::default() };
+    let mut w = W { used: 0, pictures: 0, limit: limit.unwrap_or(LIMIT), truncated: false, c: Counts::default(), encoded: Default::default() };
     let items = w.items(&p.items);
     json!({
         "w": num(p.w),

@@ -40,6 +40,8 @@ struct W {
     clips: usize,
     /// unique to the page, so ids don't collide when several pages are inlined into one document
     uid: String,
+    /// the pictures written so far, by their pixels, with the id and place of each: one placed many times is written once
+    pictures: std::collections::HashMap<(usize, usize), (String, [f64; 4])>,
 }
 
 impl W {
@@ -52,13 +54,24 @@ impl W {
                     let _ = writeln!(self.s, "<text x=\"{}\" y=\"{}\" font-size=\"{}\"{} fill=\"{}\"{rot}>{}</text>", n(t.at[0]), n(t.at[1]), n(t.size), if t.bold { " font-weight=\"600\"" } else { "" }, rgb(t.rgb), esc(&t.text));
                 }
                 Prim::Image(i) => {
-                    let mut png = Vec::new();
-                    let enc = image::codecs::png::PngEncoder::new(&mut png);
-                    use image::ImageEncoder;
-                    let _ = enc.write_image(i.rgb.as_raw(), i.rgb.width(), i.rgb.height(), image::ExtendedColorType::Rgb8);
+                    if let Some((id, r)) = self.pictures.get(&i.pixels()).filter(|(_, r)| r[2] > 0.0 && r[3] > 0.0) {
+                        // the first one again, moved and stretched to its place
+                        let (sx, sy) = (i.rect[2] / r[2], i.rect[3] / r[3]);
+                        let _ = writeln!(self.s, "<use href=\"#{id}\" transform=\"matrix({sx} 0 0 {sy} {} {})\"/>", i.rect[0] - r[0] * sx, i.rect[1] - r[1] * sy);
+                        continue;
+                    }
+                    let Some(png) = i.png() else { continue };
+                    // the id says what the picture is and where: two pages in one document may share a title, and so a `uid`
+                    let id = {
+                        use std::hash::{DefaultHasher, Hash, Hasher};
+                        let mut h = DefaultHasher::new();
+                        (&png, i.rect.map(f64::to_bits)).hash(&mut h);
+                        format!("sc-{}-i{:016x}", self.uid, h.finish())
+                    };
+                    self.pictures.insert(i.pixels(), (id.clone(), i.rect));
                     use base64::Engine as _;
                     let b64 = base64::engine::general_purpose::STANDARD.encode(&png);
-                    let _ = writeln!(self.s, "<image x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\" href=\"data:image/png;base64,{b64}\"/>", n(i.rect[0]), n(i.rect[1]), n(i.rect[2]), n(i.rect[3]));
+                    let _ = writeln!(self.s, "<image id=\"{id}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\" href=\"data:image/png;base64,{b64}\"/>", n(i.rect[0]), n(i.rect[1]), n(i.rect[2]), n(i.rect[3]));
                 }
                 Prim::Group(g) => {
                     let op = if g.opacity < 1.0 { format!(" opacity=\"{}\"", n(g.opacity.max(0.0))) } else { String::new() };
@@ -156,7 +169,7 @@ impl W {
 /// One page as a standalone SVG document.
 pub fn page(p: &Page) -> String {
     let hash = format!("{}{}{}", p.title, p.w, p.items.len()).bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
-    let mut w = W { s: String::new(), clips: 0, uid: format!("{:08x}", hash >> 32) };
+    let mut w = W { s: String::new(), clips: 0, uid: format!("{:08x}", hash >> 32), pictures: Default::default() };
     let title = if p.title.is_empty() { "Drawing sheet".to_string() } else { esc(&p.title) };
     let _ = writeln!(w.s, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{0}mm\" height=\"{1}mm\" viewBox=\"0 0 {0} {1}\" aria-labelledby=\"sc-{3}-title\" font-family=\"Inter, Helvetica, Arial, sans-serif\">\n<title id=\"sc-{3}-title\">{2}</title>", n(p.w), n(p.h), title, w.uid);
     let _ = writeln!(w.s, "<rect width=\"{}\" height=\"{}\" fill=\"{}\"/>", n(p.w), n(p.h), rgb(p.bg.unwrap_or(WHITE)));

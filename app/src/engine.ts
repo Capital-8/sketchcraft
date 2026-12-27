@@ -321,6 +321,8 @@ export interface Scene {
 }
 
 export interface Reply {
+  /** what an export left out or drew otherwise */
+  warnings?: string[];
   ok: boolean;
   error?: string;
   /** the command worked but the model couldn't be saved (why) */

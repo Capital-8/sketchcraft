@@ -218,6 +218,12 @@ const DEFAULT_BUILD: BuildSettings = {
   contourSpacing: 1,
 };
 
+/** What an export left out or drew otherwise, as the engine says it, after the message that it is done. */
+function exportWarnings(r: { warnings?: unknown }): string {
+  const w = Array.isArray(r.warnings) ? r.warnings.filter((x): x is string => typeof x === "string") : [];
+  return w.length ? ` (${w.slice(0, 3).join("; ")}${w.length > 3 ? "; …" : ""})` : "";
+}
+
 function loadBuild(): BuildSettings {
   return savedSettings("sketchcraft.build", DEFAULT_BUILD, { roofKind: ["gable", "hip", "shed"], roomOpening: ["door", "window"], stairRailing: ["none", "left", "right", "both"], railProfile: [...PROFILE_IDS], sweepProfile: [...PROFILE_IDS] });
 }
@@ -3218,7 +3224,7 @@ function ModelingApp() {
               setShowSheets(false);
               say(tr("app.sheetsDrawing"));
               const r = await run({ cmd: "export_sheets", path, ...spec });
-              if (r.ok) say(tr(r.pages === 1 ? "app.sheets.one" : "app.sheets.many").replace("{n}", () => String(String(r.pages))).replace("{file}", () => String(path.split("/").pop() ?? "")));
+              if (r.ok) say(tr(r.pages === 1 ? "app.sheets.one" : "app.sheets.many").replace("{n}", () => String(String(r.pages))).replace("{file}", () => String(path.split("/").pop() ?? "")) + exportWarnings(r));
             }}
           />
         )}

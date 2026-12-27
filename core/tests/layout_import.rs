@@ -159,6 +159,114 @@ fn many_big_turned_pictures_stay_within_the_pages_pixels() {
     assert!(px > 1_000_000 && px <= 64_000_000 + sizes.len() as u64, "{px} in {} {r}", sizes.len());
 }
 
+/// The pixels a page's pictures hold, each set of pixels once.
+fn held(pages: &[sketchcraft::draft::ir::Page]) -> u64 {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    pages.iter().for_each(|p| flat(&p.items, &mut out));
+    out.iter().map(|p| if let Prim::Image(i) = p { if seen.insert(i.pixels()) { i.rgb.width() as u64 * i.rgb.height() as u64 } else { 0 } } else { 0 }).sum()
+}
+
+fn turned_image(id: &str, angle: f64, side: f64) -> String {
+    let (s, c) = angle.sin_cos();
+    format!(r#"<e:image id="{id}"><e:affineTransform m11="{c}" m12="{s}" m21="{}" m22="{c}" tx="2" ty="-6"/><e:imageFileReference r:id="im"/><e:rectangleBase x="0" y="0" width="{side}" height="{side}"/></e:image>"#, -s)
+}
+
+/// A page is drawn only as far as its paper goes, and a set of pages shares one budget (0.3.28 security round 1: 20 pages
+/// from a 2 KB file took 2 GB).
+#[test]
+fn a_set_of_pages_with_huge_turned_pictures_shares_one_budget() {
+    let mut e = Engine::new();
+    let ids: Vec<String> = (0..12).map(|i| format!("i{i}")).collect();
+    let ents: String = ids.iter().enumerate().map(|(k, id)| turned_image(id, 0.4 + k as f64 * 0.02, 30.0)).collect();
+    let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let mut noise = Vec::new();
+    image::RgbImage::from_fn(1200, 1200, |x, y| image::Rgb([(x * 7 % 251) as u8, (y * 13 % 241) as u8, 9])).write_to(&mut Cursor::new(&mut noise), image::ImageFormat::Png).unwrap();
+    let r = import(&mut e, &pkg(&ents, &refs, 12, Some(&noise)), json!({"replace": true}));
+    assert_eq!(r["ok"], true, "{r}");
+    let specs = e.model.sheets.keys().map(|s| sketchcraft::commands::saved_page(&e.model, *s)).collect();
+    let doc = sketchcraft::draft::sheet::build_with(&e.model, "letter", "x", specs, false, &[], "", false).unwrap();
+    assert_eq!(doc.pages.len(), 12);
+    let px = held(&doc.pages);
+    assert!(px > 20_000_000 && px < 200_000_000, "{px}");
+    // no page goes without: the last has its pictures too
+    assert!(held(&doc.pages[11..]) > 900_000, "{}", held(&doc.pages[11..]));
+}
+
+/// One picture at very many sizes is read once, and held and written a few times at most, not once for each.
+#[test]
+fn a_picture_at_many_sizes_is_read_and_written_once() {
+    let big = image::GrayImage::from_pixel(9000, 9000, image::Luma([90]));
+    let mut png = Vec::new();
+    big.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    let n = 300;
+    let ids: Vec<String> = (0..n).map(|i| format!("i{i}")).collect();
+    let ents: String = ids.iter().enumerate().map(|(k, id)| format!(r#"<e:image id="{id}"><e:imageFileReference r:id="im"/><e:rectangleBase x="{}" y="{}" width="{w}" height="{w}"/></e:image>"#, 0.2 + (k % 20) as f64 * 0.5, 0.2 + (k / 20) as f64 * 0.5, w = 0.1 + k as f64 * 0.001)).collect();
+    let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let mut e = Engine::new();
+    let r = import(&mut e, &pkg(&ents, &refs, 1, Some(&png)), json!({"replace": true}));
+    assert_eq!(r["images"], n, "{r}");
+    let t = std::time::Instant::now();
+    let page = e.sheet_page(*e.model.sheets.keys().next().unwrap()).unwrap();
+    // (it was 0.1 s for each: 30 s)
+    assert!(t.elapsed().as_secs() < 12, "{:?}", t.elapsed());
+    let mut out = Vec::new();
+    flat(&page.items, &mut out);
+    let shown: Vec<_> = out.iter().filter_map(|p| if let Prim::Image(i) = p { Some(i) } else { None }).collect();
+    assert!(shown.len() >= n, "{}", shown.len());
+    assert!(shown.iter().map(|i| i.pixels()).collect::<std::collections::HashSet<_>>().len() <= 12);
+    // each has at least the pixels the paper shows (a cut one is a piece, drawn on its own)
+    assert!(shown.iter().filter(|i| i.alpha.is_none()).all(|i| i.rgb.width() as f64 >= (i.rect[2] * 12.0).floor().min(600.0) - 1.0));
+    let svg = sketchcraft::draft::svg::page(&page);
+    assert!(svg.matches("<image ").count() <= 12 && svg.matches("<use ").count() + svg.matches("<image ").count() >= n);
+}
+
+/// A picture shown a little bigger on each page has the pixels each page shows (that it is read once for them all is
+/// tested beside `ArtPool`).
+#[test]
+fn a_picture_that_grows_from_page_to_page_keeps_its_pixels() {
+    let mut png = Vec::new();
+    image::GrayImage::from_pixel(9000, 9000, image::Luma([90])).write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    let mut e = Engine::new();
+    let one = |k: usize| format!(r#"<e:image id="i"><e:imageFileReference r:id="im"/><e:rectangleBase x="0.5" y="0.5" width="{w}" height="{w}"/></e:image>"#, w = 0.3 + k as f64 * 0.5);
+    let pages = 12;
+    for k in 0..pages {
+        let r = import(&mut e, &pkg(&one(k), &["i"], 1, Some(&png)), json!({}));
+        assert_eq!(r["images"], 1, "{r}");
+    }
+    let specs: Vec<_> = e.model.sheets.keys().map(|s| sketchcraft::commands::saved_page(&e.model, *s)).collect();
+    assert_eq!(specs.len(), pages);
+    let doc = sketchcraft::draft::sheet::build_with(&e.model, "letter", "x", specs, false, &[], "", false).unwrap();
+    // each has the pixels its own page shows
+    for p in &doc.pages {
+        let mut out = Vec::new();
+        flat(&p.items, &mut out);
+        let i = out.iter().find_map(|p| if let Prim::Image(i) = p { Some(i) } else { None }).expect("the picture");
+        let need = i.rect[2] * 12.0;
+        // (as many as it needs, and less than double)
+        assert!(i.rgb.width() as f64 >= need.min(2048.0) - 2.0 && (i.rgb.width() as f64) < need * 2.0 + 2.0, "{} for {need}", i.rgb.width());
+    }
+}
+
+/// What a turned picture's box covers past the picture shows on screen and in an SVG, as in a PDF.
+#[test]
+fn past_a_turned_picture_the_page_shows_through() {
+    let mut e = Engine::new();
+    let ents = format!("{}{}", rect("a", 0xff00aa00, 0.5, 0.5, 6.0), turned_image("i", 0.6, 3.0).replace(r#"ty="-6""#, r#"ty="1""#).replace(r#"tx="2""#, r#"tx="3""#));
+    let r = import(&mut e, &pkg(&ents, &["a", "i"], 1, Some(&picture())), json!({"replace": true}));
+    assert_eq!(r["ok"], true, "{r}");
+    let page = e.sheet_page(*e.model.sheets.keys().next().unwrap()).unwrap();
+    let mut out = Vec::new();
+    flat(&page.items, &mut out);
+    let im = out.iter().filter_map(|p| if let Prim::Image(i) = p { Some(i) } else { None }).find(|i| i.alpha.is_some() && i.rect[0] < 80.0 && i.rect[1] > 12.0).expect("the piece over the box");
+    let png = image::load_from_memory(&im.png().unwrap()).unwrap().to_rgba8();
+    assert_eq!(png.get_pixel(0, 0)[3], 0);
+    let screen = sketchcraft::draft::raster::page(&page, 1100);
+    let k = 1100.0 / page.w;
+    let at = screen.get_pixel(((im.rect[0] + 1.0) * k) as u32, ((im.rect[1] + 1.0) * k) as u32).0;
+    assert_eq!(at, [0, 0xaa, 0], "the box behind, not a white corner");
+}
+
 #[test]
 fn a_picture_on_a_coloured_box_keeps_both() {
     let mut e = Engine::new();

@@ -14,7 +14,7 @@ fn blank_doc(sizes: &[(f64, f64)]) -> Doc {
         let mut p = Page::new(*w, *h);
         p.title = format!("Sheet {}", i + 1);
         p
-    }).collect() }
+    }).collect(), pictures_short: 0 }
 }
 
 fn rounded(v: [f64; 4]) -> [f64; 4] {
