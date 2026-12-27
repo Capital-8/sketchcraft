@@ -6,6 +6,10 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **The Outliner goes to what you pick.** Click a group or component in the model and the Outliner opens the groups around it
+  and scrolls to its row. Thanks to needbrew. (#1011)
+
 ## [0.3.28] - 2026-12-27
 
 The better together version: SketchCraft builds the model and RenderCraft shows it at its best, side by side and in step.
