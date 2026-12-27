@@ -6,6 +6,11 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.28] - 2026-12-27
+
+The better together version: SketchCraft builds the model and RenderCraft shows it at its best, side by side and in step.
+SketchUp and LayOut files come in truer, and big models stay quick to draw in.
+
 ### Added
 - **A live link to RenderCraft.** In File › Live link, choose RenderCraft and turn it on: its window opens with your model and
   takes in each change a moment after you make it. (Refs #992)
@@ -2688,7 +2693,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.27...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.28...HEAD
+[0.3.28]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.27...v0.3.28
 [0.3.27]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.26...v0.3.27
 [0.3.26]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.25...v0.3.26
 [0.3.25]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.24...v0.3.25
