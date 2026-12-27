@@ -505,6 +505,50 @@ const ART_MAX_PX: f64 = 4000.0;
 /// one that has to be redrawn with little left is drawn coarser.
 const ART_TOTAL_PX: usize = 64_000_000;
 
+/// Where a face lies on the page: its rings and the box around them. None when it is outside `rect`.
+type Laid = (Vec<Vec<[f64; 2]>>, [f64; 2], [f64; 2]);
+fn laid(f: &crate::components::WFace, proj: &Proj, rect: [f64; 4]) -> Option<Laid> {
+    let rings: Vec<Vec<[f64; 2]>> = std::iter::once(&f.outer).chain(&f.holes).map(|r| r.iter().map(|p| proj.xy(*p)).collect()).collect();
+    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for p in rings.iter().flatten() {
+        for a in 0..2 {
+            lo[a] = lo[a].min(p[a]);
+            hi[a] = hi[a].max(p[a]);
+        }
+    }
+    let outside = rings[0].len() < 3 || hi[0] <= rect[0] || hi[1] <= rect[1] || lo[0] >= rect[0] + rect[2] || lo[1] >= rect[1] + rect[3];
+    (!outside).then_some((rings, lo, hi))
+}
+
+/// Where a face's picture lies: by the face's corners, or by its place when a shape across it cut the face.
+fn picture_corners(f: &crate::components::WFace, mat: &crate::model::Material) -> Option<Vec<[f64; 2]>> {
+    match &f.uv {
+        Some((o, _)) if o.len() == f.outer.len() => Some(o.iter().map(|t| t.map(f64::from)).collect()),
+        _ => f.place.as_ref().and(mat.texture.as_ref()).map(|t| {
+            let map = crate::texmap::Mapping::of_face(t, f);
+            f.outer.iter().map(|p| map.uv(*p)).collect()
+        }),
+    }
+}
+
+/// How many pixels, across and up, the whole picture on `ring` needs for the page to show all it can. Endless when
+/// the corners don't say (they lie in a line).
+fn picture_need(ring: &[[f64; 2]], uv: &[[f64; 2]]) -> [f64; 2] {
+    let from = |at: &[[f64; 2]], i: usize| [at[i][0] - at[0][0], at[i][1] - at[0][1]];
+    let cross = |a: [f64; 2], b: [f64; 2]| a[0] * b[1] - a[1] * b[0];
+    let widest = |f: &dyn Fn(usize) -> f64| (1..uv.len()).max_by(|a, b| f(*a).total_cmp(&f(*b))).unwrap_or(0);
+    let b = widest(&|i| from(uv, i)[0].hypot(from(uv, i)[1]));
+    let c = widest(&|i| cross(from(uv, b), from(uv, i)).abs());
+    let (t1, t2, p1, p2) = (from(uv, b), from(uv, c), from(ring, b), from(ring, c));
+    let det = cross(t1, t2);
+    // the page length of one whole picture along each of its sides (a hair less, so rounding doesn't add a pixel)
+    let side = |a: f64, b: f64| {
+        let n = ((p1[0] * a - p2[0] * b).hypot(p1[1] * a - p2[1] * b) / det.abs() * ART_PX_PER_MM - 1e-2).ceil();
+        if n.is_finite() { n.max(1.0) } else { f64::INFINITY }
+    };
+    [side(t2[1], t1[1]), side(t2[0], t1[0])]
+}
+
 /// The fills and pictures of a flat page (`drafting::PAGE_ART`), in the order they were made: a later one covers an
 /// earlier one, as on the page they came from. Flat colour, no light or shadow.
 fn page_art(m: &Model, proj: &Proj, rect: [f64; 4]) -> Vec<Prim> {
@@ -513,40 +557,38 @@ fn page_art(m: &Model, proj: &Proj, rect: [f64; 4]) -> Vec<Prim> {
     let mut decoded: std::collections::HashMap<String, Option<std::sync::Arc<image::RgbImage>>> = Default::default();
     let mut left = ART_TOTAL_PX;
     let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+    // the most pixels each picture is shown with, wherever it is on the page: it is held at that size, not at its own
+    let mut need: std::collections::HashMap<String, [f64; 2]> = Default::default();
+    for f in &faces {
+        crate::deadline::poll();
+        let Some((name, _)) = crate::texmap::of_face(m, f) else { continue };
+        let Some(uv) = f.material.as_ref().and_then(|n| m.materials.get(n)).and_then(|mat| picture_corners(f, mat)) else { continue };
+        let Some((rings, ..)) = laid(f, proj, rect) else { continue };
+        let n = picture_need(&rings[0], &uv);
+        let most = need.entry(name.to_string()).or_insert(n);
+        *most = [most[0].max(n[0]), most[1].max(n[1])];
+    }
     let mut out = Vec::new();
     for f in &faces {
         crate::deadline::poll();
-        let rings: Vec<Vec<[f64; 2]>> = std::iter::once(&f.outer).chain(&f.holes).map(|r| r.iter().map(|p| proj.xy(*p)).collect()).collect();
-        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
-        for p in rings.iter().flatten() {
-            for a in 0..2 {
-                lo[a] = lo[a].min(p[a]);
-                hi[a] = hi[a].max(p[a]);
-            }
-        }
-        if rings[0].len() < 3 || hi[0] <= rect[0] || hi[1] <= rect[1] || lo[0] >= rect[0] + rect[2] || lo[1] >= rect[1] + rect[3] {
-            continue;
-        }
+        let Some((rings, lo, hi)) = laid(f, proj, rect) else { continue };
         let Some(mat) = f.material.as_ref().and_then(|n| m.materials.get(n)) else { continue };
         let picture = crate::texmap::of_face(m, f).and_then(|(name, t)| {
             decoded
                 .entry(name.to_string())
                 .or_insert_with(|| {
-                    let img = (left > 0).then(|| crate::texmap::decode_capped(&t.data).ok()).flatten()?;
+                    let mut img = (left > 0).then(|| crate::texmap::decode_capped(&t.data).ok()).flatten()?;
+                    let most = need.get(name).copied().unwrap_or([f64::INFINITY; 2]);
+                    let (w, h) = ((img.width() as f64).min(most[0]) as u32, (img.height() as f64).min(most[1]) as u32);
+                    if (w, h) != img.dimensions() {
+                        img = image::imageops::thumbnail(&img, w, h);
+                    }
                     left = left.saturating_sub(img.width() as usize * img.height() as usize);
                     Some(std::sync::Arc::new(img))
                 })
                 .clone()
         });
-        // where the picture lies: by the face's corners, or by its place when a shape across it cut the face
-        let corners: Option<Vec<[f64; 2]>> = match &f.uv {
-            Some((o, _)) if o.len() == rings[0].len() => Some(o.iter().map(|t| t.map(f64::from)).collect()),
-            _ => f.place.as_ref().and(mat.texture.as_ref()).map(|t| {
-                let map = crate::texmap::Mapping::of_face(t, f);
-                f.outer.iter().map(|p| map.uv(*p)).collect()
-            }),
-        };
-        let prim = match (picture, corners) {
+        let prim = match (picture, picture_corners(f, mat)) {
             (Some(img), Some(uv)) => Prim::Image(placed_picture(&img, &rings[0], &uv, lo, hi, &mut left)),
             _ => {
                 let mut segs = Vec::new();

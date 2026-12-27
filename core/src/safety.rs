@@ -30,11 +30,8 @@ pub fn read_own_small(path: &Path, max: u64) -> std::io::Result<String> {
     if plain_file(path).is_none_or(|m| m.len() > max) {
         return Err(absent());
     }
-    let f = std::fs::File::open(path)?;
-    // the name could be swapped between the check and the open: check what was opened too
-    if !f.metadata()?.is_file() {
-        return Err(absent());
-    }
+    // the name could be swapped between the check and the open: opened without waiting on a pipe, and checked again
+    let f = open_regular(path).map_err(|_| absent())?;
     let mut s = String::new();
     f.take(max).read_to_string(&mut s)?;
     Ok(s)
@@ -151,13 +148,13 @@ pub fn cache_dir(name: &str) -> PathBuf {
         }
     };
     let Some(base) = base else {
-        return std::env::temp_dir().join(format!("sketchcraft-{name}"));
+        return private_temp(name);
     };
     let dir = base.join(name);
     // make it private; if something odd (a symlink) is in the way, use a fresh temp one
     let is_link = std::fs::symlink_metadata(&dir).map(|m| m.file_type().is_symlink()).unwrap_or(false);
     if is_link || std::fs::create_dir_all(&dir).is_err() {
-        return std::env::temp_dir().join(format!("sketchcraft-{name}-{}", crate::par::process_id()));
+        return private_temp(name);
     }
     #[cfg(unix)]
     {
@@ -165,6 +162,30 @@ pub fn cache_dir(name: &str) -> PathBuf {
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).ok();
     }
     dir
+}
+
+/// `cache_dir` where there is no cache folder to use: one in the temp folder. On Unix that folder is shared and the name can
+/// be guessed, so one that is there already is used only when it is this account's own; else this run gets a new one.
+#[cfg(unix)]
+fn private_temp(name: &str) -> PathBuf {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+    let dir = std::env::temp_dir().join(format!("sketchcraft-{name}"));
+    if std::fs::DirBuilder::new().mode(0o700).create(&dir).is_ok() {
+        return dir;
+    }
+    // SAFETY: only asks which account this is
+    let me = unsafe { libc::geteuid() };
+    let own = std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir() && m.uid() == me);
+    if own && std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).is_ok() {
+        return dir;
+    }
+    static OTHER: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    let other = OTHER.get_or_init(|| TempDir::new("sketchcraft-cache").map(TempDir::keep).unwrap_or_else(|_| std::env::temp_dir().join(format!("sketchcraft-cache-{}", crate::par::process_id()))));
+    other.join(name)
+}
+#[cfg(not(unix))]
+fn private_temp(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("sketchcraft-{name}"))
 }
 
 /// SHA-256 of `data`, as lowercase hex (small enough to keep here rather than
@@ -277,9 +298,63 @@ pub fn sweep_stale(base: &Path, prefixes: &[&str], older_than: std::time::Durati
     gone
 }
 
-/// At startup: the video, Blender and photo scan folders a run that never finished left in the temp folder, a day old or more.
+/// After a model was saved at `path`: remove what saves of the same file that were cut short (a crash, a power cut) left
+/// beside it, `.<name>.tmp-<n>-<n>`, a day old or more. Only plain files named exactly so, and only once in a row for
+/// one file, so saving often doesn't read the folder each time. Returns how many went.
+pub fn sweep_unfinished_saves(path: &Path) -> usize {
+    static LAST: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+    // a link was written through: the leftovers are beside what it points at
+    let Ok(path) = std::fs::canonicalize(path) else { return 0 };
+    {
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if last.as_ref() == Some(&path) {
+            return 0;
+        }
+        *last = Some(path.clone());
+    }
+    sweep_unfinished(&path, std::time::Duration::from_secs(24 * 3600))
+}
+
+fn sweep_unfinished(path: &Path, older_than: std::time::Duration) -> usize {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else { return 0 };
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    let start = format!(".{}.tmp-", name.to_string_lossy());
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let now = crate::clock::system_now();
+    let mut gone = 0;
+    for e in entries.flatten() {
+        let found = e.file_name();
+        if !found.to_str().and_then(|n| n.strip_prefix(&start)).and_then(|n| n.split_once('-')).is_some_and(|(a, b)| number(a) && number(b)) {
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(e.path()) else { continue };
+        let old = meta.is_file() && meta.modified().ok().and_then(|t| now.duration_since(t).ok()).is_some_and(|age| age >= older_than);
+        if old && std::fs::remove_file(e.path()).is_ok() {
+            gone += 1;
+        }
+    }
+    gone
+}
+
+/// The copies of a model made for RenderCraft (see `rendercraft`), in `base`: a server's own folder (`<process>-<n>`) after a
+/// day, a window's (`window-<n>`), which may stay open for long, after a week.
+fn sweep_rendercraft(base: &Path) -> usize {
+    let day = std::time::Duration::from_secs(24 * 3600);
+    let servers: Vec<String> = std::fs::read_dir(base)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| Some(e.file_name().to_str()?.split_once('-')?.0.to_string()))
+        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        .collect();
+    let servers: Vec<&str> = servers.iter().map(String::as_str).collect();
+    sweep_stale(base, &servers, day) + sweep_stale(base, &["window"], day * 7)
+}
+
+/// At startup: the video, Blender and photo scan folders a run that never finished left in the temp folder, a day old or
+/// more, and old copies of a model made for RenderCraft.
 pub fn sweep_render_leftovers() -> usize {
-    sweep_stale(&std::env::temp_dir(), &["sketchcraft-video", "sketchcraft-blender", "sketchcraft-scan"], std::time::Duration::from_secs(24 * 3600))
+    sweep_rendercraft(&cache_dir("sketchcraft-rendercraft")) + sweep_stale(&std::env::temp_dir(), &["sketchcraft-video", "sketchcraft-blender", "sketchcraft-scan"], std::time::Duration::from_secs(24 * 3600))
 }
 
 /// What a file looked like when it was last read or written: its modification time, size and (where the system
@@ -594,18 +669,17 @@ pub fn write_atomic(path: impl AsRef<Path>, bytes: &[u8]) -> std::io::Result<()>
 /// Write one of the program's own side files (an index, a note, a backup copy) so the NAME is replaced and a link at it
 /// is never followed. `write_atomic` writes through a link when the person is the caller, which is right for the model
 /// they chose to save but wrong for a hidden file whose name a hostile folder (an unzipped archive, a shared drive)
-/// can predict and plant as a link to something else. A link there is removed (the link, not its target) first.
+/// can predict and plant as a link to something else. The rename at the end replaces whatever holds the name, a link
+/// included (the link, not its target), so one put there at any moment is never written through.
 /// A folder or other non-file at the name is refused.
 pub fn write_atomic_own(path: impl AsRef<Path>, bytes: &[u8]) -> std::io::Result<()> {
     let path = path.as_ref();
     if let Ok(m) = std::fs::symlink_metadata(path) {
-        if m.file_type().is_symlink() {
-            std::fs::remove_file(path)?;
-        } else if !m.is_file() {
+        if !m.is_file() && !m.file_type().is_symlink() {
             return Err(std::io::Error::other(format!("{} is not a plain file", path.display())));
         }
     }
-    write_atomic(path, bytes)
+    write_beside(path, bytes, || true).map(|_| ())
 }
 
 /// `write_atomic`, but `guard` is asked as the very last step before the rename: false leaves the old file as it was.
@@ -624,6 +698,11 @@ pub fn write_atomic_guarded(path: impl AsRef<Path>, bytes: &[u8], guard: impl Fn
     } else {
         path
     };
+    write_beside(path, bytes, guard)
+}
+
+/// Write a new file beside `path` and rename it over that name. Nothing here follows a link at the name.
+fn write_beside(path: &Path, bytes: &[u8], guard: impl FnOnce() -> bool) -> std::io::Result<Written> {
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
     let tmp = dir.join(format!(".{name}.tmp-{}-{}", crate::par::process_id(), TMP_N.fetch_add(1, Ordering::Relaxed)));
@@ -635,7 +714,7 @@ pub fn write_atomic_guarded(path: impl AsRef<Path>, bytes: &[u8], guard: impl Fn
         // the stamp is taken once the file is closed (Windows settles its last-write time only then)
         let stamp = std::fs::metadata(&tmp).ok().map(|m| FileStamp { sig: sig_of_bytes(bytes), ..stamp_of(&m) });
         // the replacement keeps the mode the person gave the old file
-        if let Ok(old) = std::fs::metadata(path) {
+        if let Some(old) = std::fs::symlink_metadata(path).ok().filter(|m| m.is_file()) {
             std::fs::set_permissions(&tmp, old.permissions()).ok();
         }
         if !guard() {
@@ -736,7 +815,65 @@ mod tests {
             write_atomic(&link, b"four").unwrap();
             assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
             assert_eq!(std::fs::read(&f).unwrap(), b"four");
+            // the program's own files take the name instead, and don't take the mode of what the link pointed at
+            write_atomic_own(&link, b"five").unwrap();
+            let m = std::fs::symlink_metadata(&link).unwrap();
+            assert!(m.is_file() && m.permissions().mode() & 0o777 != 0o640, "{:o}", m.permissions().mode());
+            assert_eq!((std::fs::read(&link).unwrap(), std::fs::read(&f).unwrap()), (b"five".to_vec(), b"four".to_vec()));
+            assert!(write_atomic_own(d.path(), b"x").is_err(), "a folder is refused");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn old_copies_for_rendercraft_go_and_newer_ones_stay() {
+        let d = TempDir::new("sc-rendercraft").unwrap();
+        for (name, days) in [("123-0", 2), ("124-0", 0), ("window-ab", 2), ("window-cd", 8), ("notes-1", 30)] {
+            let p = d.path().join(name);
+            std::fs::create_dir(&p).unwrap();
+            std::fs::File::open(&p).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(days * 86_400 + 60)).unwrap();
+        }
+        assert_eq!(sweep_rendercraft(d.path()), 2);
+        let mut left: Vec<_> = std::fs::read_dir(d.path()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["124-0", "notes-1", "window-ab"]);
+    }
+
+    /// A folder somebody put at the name beforehand (here a link) isn't used.
+    #[cfg(unix)]
+    #[test]
+    fn a_shared_temp_folder_is_only_used_when_it_is_our_own() {
+        use std::os::unix::fs::PermissionsExt;
+        let name = format!("test-private-{}", crate::par::process_id());
+        let at = std::env::temp_dir().join(format!("sketchcraft-{name}"));
+        assert_eq!(private_temp(&name), at);
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(private_temp(&name), at);
+        assert_eq!(std::fs::metadata(&at).unwrap().permissions().mode() & 0o777, 0o700);
+        std::fs::remove_dir(&at).unwrap();
+        let d = TempDir::new("sc-planted").unwrap();
+        std::os::unix::fs::symlink(d.path(), &at).unwrap();
+        let other = private_temp(&name);
+        assert!(other != at && other.parent().unwrap() != std::env::temp_dir(), "{}", other.display());
+        std::fs::remove_file(&at).unwrap();
+        std::fs::remove_dir_all(other.parent().unwrap()).ok();
+    }
+
+    /// Only what a save of this very file left goes, and only when it is old.
+    #[test]
+    fn saves_cut_short_are_swept_and_nothing_else() {
+        let d = TempDir::new("sc-unfinished").unwrap();
+        let doc = d.path().join("house.sketchcraft");
+        let gone = [".house.sketchcraft.tmp-12-0", ".house.sketchcraft.tmp-9999-41"];
+        let kept = ["house.sketchcraft", ".house.sketchcraft.tmp-", ".house.sketchcraft.tmp-12", ".house.sketchcraft.tmp-a-1", ".house.sketchcraft.tmp-1-2-3", ".other.sketchcraft.tmp-12-0", "house.sketchcraft.tmp-12-0"];
+        for n in gone.iter().chain(&kept) {
+            std::fs::write(d.path().join(n), b"x").unwrap();
+        }
+        std::fs::create_dir(d.path().join(".house.sketchcraft.tmp-5-5")).unwrap();
+        assert_eq!(sweep_unfinished(&doc, std::time::Duration::from_secs(3600)), 0, "a save going on now is left alone");
+        assert_eq!(sweep_unfinished(&doc, std::time::Duration::ZERO), gone.len());
+        assert!(gone.iter().all(|n| !d.path().join(n).exists()) && kept.iter().all(|n| d.path().join(n).exists()));
+        assert!(d.path().join(".house.sketchcraft.tmp-5-5").is_dir());
     }
 
     #[test]

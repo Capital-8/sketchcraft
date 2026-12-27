@@ -344,7 +344,7 @@ pub fn serve(opts: Options) {
                     if let Err(why) = rendercraft.installed() {
                         return Some(text(why, true));
                     }
-                    if allowed.is_none() && can_ask {
+                    if allowed.is_none() && can_ask && asked < MOST_ASKS {
                         asked += 1;
                         allowed = ask_person(&mut reader, &mut out, &mut waiting, asked);
                     }
@@ -373,8 +373,10 @@ pub fn serve(opts: Options) {
 
 const ASK: &str = "Let the assistant use RenderCraft on this computer? It makes realistic pictures and films of your model with your graphics card, from a copy, so your model isn't changed. This is asked once each time the assistant connects.";
 const SAID_NO: &str = "The person said no to RenderCraft for now. Don't ask for it again; the photoreal command (sketchcraft_run) makes a simpler realistic picture without it.";
-const NO_ANSWER: &str = "The person didn't answer whether RenderCraft may be used, so it wasn't. They are asked again the next time; the photoreal command (sketchcraft_run) works without it.";
+const NO_ANSWER: &str = "The person didn't answer whether RenderCraft may be used, so it wasn't. Don't keep trying: they are asked twice at most each time you connect. The photoreal command (sketchcraft_run) works without it.";
 const CANT_ASK: &str = "RenderCraft needs the person's yes, and this program has no way for SketchCraft to ask them. Tell them: to allow it, add --rendercraft to SketchCraft's arguments where this assistant was set up, and connect again. Until then the photoreal command (sketchcraft_run) makes a simpler realistic picture.";
+/// How many times one connection asks a person who closes the question without answering.
+const MOST_ASKS: u32 = 2;
 /// The most messages kept while the person is being asked.
 const MAX_WAITING: usize = 100;
 

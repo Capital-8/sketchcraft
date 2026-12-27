@@ -1433,6 +1433,7 @@ impl Live {
             Written::Done(st) => self.seen = st.or_else(|| stamp(&self.doc)),
         }
         self.hit("written");
+        crate::safety::sweep_unfinished_saves(&self.doc);
         // (whatever was waiting to be written is in the file now)
         self.deferred_since = None;
         Ok(keep.then_some(bytes))

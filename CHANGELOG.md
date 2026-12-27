@@ -6,6 +6,11 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.28] - 2026-12-27
+
+The better together version: SketchCraft builds the model and RenderCraft shows it at its best, side by side and in step.
+SketchUp and LayOut files come in truer, and big models stay quick to draw in.
+
 ### Added
 - **A live link to RenderCraft.** In File › Live link, choose RenderCraft and turn it on: its window opens with your model and
   takes in each change a moment after you make it. (Refs #992)
@@ -19,6 +24,12 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Realistic pictures and films through your assistant.** One connected to SketchCraft can now use RenderCraft too: show the
   model there, or make a picture or a film of it, without a second connection. It asks you before the first
   use. RenderCraft has to be installed. (Refs #990)
+- **Three landscapes around your model.** In Environments, choose Coast, Countryside or Mountains for a horizon in the view
+  and in renders. They are only for looking at: nothing is added to the model. Thanks to rsiqueira. (#986)
+- **Skies you make yourself.** In Render, under More settings, open Procedural sky: start with Blue hour or Few clouds, then
+  set the clouds, stars, colours and brightness. It lights the model too. Thanks to rsiqueira. (#989)
+- **Pines and garden plants with real foliage in renders** (experimental). A plant's needles and leaves are drawn when
+  they are needed, so the model stays small. Thanks to rsiqueira. (#987)
 - **Lamp brightness in lumens and colour temperature in kelvin.** In Materials, choose Lamp and a material to light a
   native render. Start with 800 lm at 2700 K, or restore the original finish. Faces with the same material share the light output.
 
@@ -28,6 +39,8 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Quicker edits in big imported models.** In a model with something hidden or with pictures on its faces, as most SketchUp
   files have, every edit sent the whole model to the view again. Now only what changed is sent, and a new line is drawn
   without building the rest again. (Refs #978)
+- **Big models with repeated components open faster when something in them is hidden.** One hidden face made the view load
+  every copy by itself. Thanks to rsiqueira. (#1002)
 - **Faster scene changes.** Saving a camera or recalling a view with unchanged model settings now keeps the drawing in memory. Recalling a scene applies its section cut once.
 - **Blueprint trace reads scans far better.** On our test scans it now finds every staircase (it found about one in three),
   almost every door it reports is a door, and it sees more of the windows. Outside walls thicker than about 27 cm are found,
@@ -37,6 +50,13 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Undo keeps to its memory limit.** Big models could take three times as much, and what was inside components didn't count
   at all. A big model now keeps fewer steps: the last 10, unless even those would take too much memory.
 - **An OBJ import says when material files were too big to read,** and which ones, instead of leaving their colors out quietly.
+- **A name with an & shows whole in the Mac's menus.** Open Recent listed "R&D" as "RD". (Refs #927)
+- **LayOut pages with big pictures take far less memory.** Each picture is kept at the size the page can show. (Refs #927)
+- **A 3MF with a colour for every triangle no longer makes hundreds of thousands of materials.** The first 10,000 colours stay
+  exact; the rest are rounded to a close one. (Refs #927)
+- **What a crash left beside a model is cleaned up.** Saving removes half-written copies of the same file that are over a day
+  old. (Refs #927)
+- **The SketchUp import report counts section planes right** when a file has very many of them. (Refs #927)
 - **Two maps open at once** no longer leave blank squares in each other. (Refs #927)
 - **Live link sends changes made by an assistant or another program too.** It only noticed the ones made in the window.
   (Refs #992)
@@ -2673,7 +2693,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.27...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.28...HEAD
+[0.3.28]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.27...v0.3.28
 [0.3.27]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.26...v0.3.27
 [0.3.26]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.25...v0.3.26
 [0.3.25]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.24...v0.3.25

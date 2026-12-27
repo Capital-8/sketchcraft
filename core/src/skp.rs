@@ -970,7 +970,7 @@ const MAX_SCENES: usize = 200;
 /// the file, each as [origin, normal]. Returns how many came in, how many of those
 /// remembered tag visibility in the file but came without it (past the size budget), how many hide something out of
 /// reach, and how many cut with a plane inside a group or component.
-fn add_scenes(m: &mut Model, file: &SkpFile, placements: &HashMap<u32, Id>, cuts: &HashMap<u32, [f64; 6]>, at: DVec3) -> (usize, usize, usize, usize) {
+fn add_scenes(m: &mut Model, file: &SkpFile, placements: &HashMap<u32, Id>, cuts: &HashMap<u32, Option<[f64; 6]>>, at: DVec3) -> (usize, usize, usize, usize) {
     let mut n = 0;
     let mut untagged = 0;
     let mut partly_hidden = 0;
@@ -1028,7 +1028,7 @@ fn add_scenes(m: &mut Model, file: &SkpFile, placements: &HashMap<u32, Id>, cuts
         // the plane it cuts the model with (#830). One inside a group or component cuts only that in SketchUp, and would cut
         // everything here, so such a scene comes in uncut and is counted
         let named = sc.cuts.as_deref().unwrap_or_default();
-        let section = named.iter().find_map(|id| cuts.get(id).copied());
+        let section = named.iter().find_map(|id| cuts.get(id).copied().flatten());
         cutting_parts += named.iter().any(|id| !cuts.contains_key(id)) as usize;
         m.views.push(crate::model::View { name, eye: (at + c.eye * INCH).to_array(), target: (at + c.target * INCH).to_array(), fov: c.fov, photo: None, style: Some(serde_json::json!({"parallel": !c.perspective})), tags, hidden, section, only: None, axes: None, sun: None, active_tag: None });
         n += 1;
@@ -1200,14 +1200,18 @@ impl<'f> NestedSections<'f> {
         let file = self.file;
         let Some((label, ents)) = file.definitions.get(&key) else { return };
         for (i, plane) in ents.sections.iter().enumerate() {
-            // full, or enough looked at: the rest are only counted (among them any that coincide with one already in)
-            if self.found.len() >= MAX_NESTED_SECTIONS || self.looks >= MAX_SECTION_LOOKS {
+            // enough looked at: the rest are only counted (among them any that coincide with one already in)
+            if self.looks >= MAX_SECTION_LOOKS {
                 self.left_out += ents.sections.len() - i;
                 break;
             }
             self.looks += 1;
             let Some((origin, normal)) = placed_section(*plane, t) else { continue };
             if self.own.iter().map(|(o, n)| (o, n)).chain(self.found.iter().map(|(_, o, n, _)| (o, n))).any(|(o, n)| n.dot(normal) > 1.0 - 1e-9 && (origin - *o).dot(normal).abs() < 1e-6) {
+                continue;
+            }
+            if self.found.len() >= MAX_NESTED_SECTIONS {
+                self.left_out += 1;
                 continue;
             }
             let within = if label.starts_with("Group#") { String::new() } else { shown_name(label, 60) };
@@ -2204,8 +2208,8 @@ fn import_parsed(m: &mut Model, mut file: SkpFile, at: DVec3, name: &str) -> Res
     let mut attach_budget = ATTACH_WORK;
     let mut imported_sections: Vec<Id> = Vec::new();
     let mut nested = NestedSections::new(&file);
-    // the model's own section planes by their id in the file, for the scenes that cut with them
-    let mut cuts: HashMap<u32, [f64; 6]> = HashMap::new();
+    // the model's own section planes by their id in the file, for the scenes that cut with them (None: one left out)
+    let mut cuts: HashMap<u32, Option<[f64; 6]>> = HashMap::new();
     for root in &file.roots {
         let before = b.faces;
         b.fill_into(m, root, gid, base, None);
@@ -2220,20 +2224,21 @@ fn import_parsed(m: &mut Model, mut file: SkpFile, at: DVec3, name: &str) -> Res
             let (origin, normal) = section_from_plane(plane, at);
             if imported_sections.len() >= MAX_OWN_SECTIONS {
                 nested.left_out += root.sections.len() - i;
+                cuts.extend(root.section_ids.iter().skip(i).filter(|s| **s != 0).map(|s| (*s, None)));
                 break;
             }
             // a normal too long to measure comes out as nothing
             let normal = normal.normalize_or_zero();
+            let sid = root.section_ids.get(i).copied().filter(|s| *s != 0);
             if normal.length() < 0.5 || !in_reach(origin) {
                 nested.left_out += 1;
+                cuts.extend(sid.map(|s| (s, None)));
             } else {
                 let id = m.new_id();
                 let name = section_name(m, root.section_names.get(i), None);
                 let (o, n) = (origin.to_array(), normal.to_array());
                 m.sections.push(crate::model::SectionPlane { id, name, origin: o, normal: n });
-                if let Some(&sid) = root.section_ids.get(i).filter(|s| **s != 0) {
-                    cuts.insert(sid, [o[0], o[1], o[2], n[0], n[1], n[2]]);
-                }
+                cuts.extend(sid.map(|s| (s, Some([o[0], o[1], o[2], n[0], n[1], n[2]]))));
                 imported_sections.push(id);
                 nested.own.push((origin, normal));
                 summary.sections += 1;
@@ -3107,6 +3112,21 @@ mod tests {
         let s = import_parsed(&mut Model::default(), sections_file(stack, vec![part()]), DVec3::ZERO, "x").unwrap();
         assert_eq!((s.sections, s.sections_left_out), (MAX_NESTED_SECTIONS, 500 - MAX_NESTED_SECTIONS));
         assert!(s.report.skipped.iter().any(|k| k.what == "section planes" && k.count == Some(300)));
+        // the same stack twice over: the second copy of one that came in is not one left out
+        let twice = Entities { instances: (0..MAX_NESTED_SECTIONS).chain(0..MAX_NESTED_SECTIONS).map(|i| (1, inches(0.0, 0.0, i as f64))).collect(), ..Default::default() };
+        let s = import_parsed(&mut Model::default(), sections_file(twice, vec![part()]), DVec3::ZERO, "x").unwrap();
+        assert_eq!((s.sections, s.sections_left_out), (MAX_NESTED_SECTIONS, 0));
+        // a scene that cuts with one of the model's own that was left out doesn't cut a component
+        let own = Entities { sections: vec![[0.0, 0.0, 1.0, 1e300], [0.0, 0.0, 1.0, -5.0]], section_ids: vec![7, 8], ..Default::default() };
+        let mut f = sections_file(own, vec![part()]);
+        let cam = SkpCamera { eye: DVec3::new(100.0, -100.0, 100.0), target: DVec3::ZERO, up: DVec3::Z, fov: 35.0, perspective: true };
+        for cut in [7, 8, 9] {
+            f.scenes.push(SkpScene { name: format!("cut {cut}"), camera: Some(cam), hidden_tags: None, hidden_placements: None, cuts: Some(vec![cut]) });
+        }
+        let mut m = Model::default();
+        let s = import_parsed(&mut m, f, DVec3::ZERO, "x").unwrap();
+        assert_eq!((s.scenes, s.scenes_cutting_parts), (3, 1), "only the plane the model doesn't have is a component's");
+        assert_eq!(m.views.iter().map(|v| v.section.is_some()).collect::<Vec<_>>(), [false, true, false]);
         // a component that holds itself, and twelve levels of ten each (a million million placements)
         let mut defs = vec![(1, "Loop", vec![[0.0, 0.0, 1.0, 0.0]], vec![(1, inches(0.0, 0.0, 1.0))])];
         defs.extend((2..14).map(|k| (k, "Fan", vec![], (0..10).map(|i| (k - 1, inches(0.0, 0.0, i as f64))).collect())));

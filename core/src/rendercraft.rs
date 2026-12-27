@@ -64,7 +64,7 @@ const KEYS: &[&str] = &[
 const FITTINGS: [&str; 4] = ["downlight", "spot", "wall_wash", "none"];
 
 pub fn is_tool(name: &str) -> bool {
-    name.starts_with("rendercraft_")
+    ["rendercraft_open", "rendercraft_picture", "rendercraft_film", "rendercraft_film_status"].contains(&name)
 }
 
 pub fn tools() -> Vec<Value> {
@@ -313,9 +313,11 @@ impl Link {
 
     /// A folder of this agent's own, that only the person's account can look into.
     fn folder(&mut self) -> Result<PathBuf, String> {
-        if let Some(d) = &self.folder {
+        // (a server left idle for days may have had its folder swept)
+        if let Some(d) = self.folder.as_ref().filter(|d| d.is_dir()) {
             return Ok(d.clone());
         }
+        self.copy = None;
         let base = crate::safety::cache_dir("sketchcraft-rendercraft");
         std::fs::create_dir_all(&base).ok();
         for n in 0..1000 {
@@ -518,11 +520,12 @@ fn state(r: &Value) -> String {
 fn keep(caller: &Caller, kinds: &[&str], made: &Path, to: &str) -> Result<(), String> {
     let to = policy::vet_file(caller, to, kinds)?;
     let written = (|| {
-        if std::fs::symlink_metadata(made)?.len() > MOST_FILM {
-            return Err(std::io::Error::other("it is too big"));
+        if crate::safety::plain_file(made).is_none() {
+            return Err(std::io::Error::other("it isn't an ordinary file"));
         }
+        let bytes = crate::safety::read_regular(made, MOST_FILM)?;
         let _no_follow = crate::safety::NoFollow::set(true);
-        crate::safety::write_output(&to, std::fs::read(made)?)
+        crate::safety::write_output(&to, bytes)
     })();
     policy::settle(caller, written.is_ok());
     std::fs::remove_file(made).ok();
@@ -532,6 +535,30 @@ fn keep(caller: &Caller, kinds: &[&str], made: &Path, to: &str) -> Result<(), St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_tools_on_offer_are_tools() {
+        assert!(tools().iter().all(|t| is_tool(t["name"].as_str().unwrap())));
+        assert!(!is_tool("rendercraft_zzz") && !is_tool("rendercraft_"));
+    }
+
+    /// What was made is copied only when it is an ordinary file of a size to be expected.
+    #[cfg(unix)]
+    #[test]
+    fn what_was_made_is_not_read_through_a_link() {
+        let d = crate::safety::TempDir::new("sc-keep").unwrap();
+        let work = d.path().join("work");
+        std::fs::create_dir(&work).unwrap();
+        let caller = Caller::Mcp(policy::Workspace::at(work.clone()));
+        let (secret, made, to) = (d.path().join("secret.png"), d.path().join("made.png"), work.join("out.png"));
+        std::fs::write(&secret, b"secret").unwrap();
+        std::os::unix::fs::symlink(&secret, &made).unwrap();
+        let why = keep(&caller, &["png"], &made, to.to_str().unwrap()).unwrap_err();
+        assert!(why.contains("ordinary file") && !to.exists(), "{why}");
+        std::fs::write(&made, b"picture").unwrap();
+        keep(&caller, &["png"], &made, to.to_str().unwrap()).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"picture");
+    }
 
     #[test]
     fn what_could_name_a_file_is_not_passed_on() {
