@@ -6,6 +6,10 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **Simplify after opening a heavy file.** The window that offers to simplify it could open with nothing to work on, show an
+  error and say "Counting triangles…" for good. It now always works on the model you opened. Thanks to Praveenduddu. (#1012)
+
 ## [0.3.28] - 2026-12-27
 
 The better together version: SketchCraft builds the model and RenderCraft shows it at its best, side by side and in step.
