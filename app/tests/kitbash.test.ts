@@ -92,7 +92,8 @@ describe.skipIf(!bin)("Kitbash", () => {
       return size;
     })();
     expect(asked).toBeCloseTo(0.4, 6);
-  });
+    // (dozens of panels, each its own solid: 5 to 7 s on CI's machines, and over 10 on a slow one)
+  }, 30_000);
 
   it("says what to pick, and builds its sample", async () => {
     await engine.run({ cmd: "new" });
