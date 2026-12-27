@@ -51,7 +51,8 @@ SketchUp and LayOut files come in truer, and big models stay quick to draw in.
   at all. A big model now keeps fewer steps: the last 10, unless even those would take too much memory.
 - **An OBJ import says when material files were too big to read,** and which ones, instead of leaving their colors out quietly.
 - **A name with an & shows whole in the Mac's menus.** Open Recent listed "R&D" as "RD". (Refs #927)
-- **LayOut pages with big pictures take far less memory.** Each picture is kept at the size the page can show. (Refs #927)
+- **LayOut pages with big pictures take far less memory.** Each picture is kept at the size the page can show, a whole set of
+  pages shares one limit, and a picture used many times is read, and written to a PDF or an SVG, once. (Refs #927)
 - **A 3MF with a colour for every triangle no longer makes hundreds of thousands of materials.** The first 10,000 colours stay
   exact; the rest are rounded to a close one. (Refs #927)
 - **What a crash left beside a model is cleaned up.** Saving removes half-written copies of the same file that are over a day

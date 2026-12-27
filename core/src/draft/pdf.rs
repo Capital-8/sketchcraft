@@ -60,6 +60,8 @@ struct Ctx {
     faces: Vec<Option<Face>>,
     font_refs: Vec<Ref>,
     next: i32,
+    /// the pictures written so far, by their pixels (`ImagePrim::pixels`): one placed many times is written once
+    pictures: std::collections::HashMap<(usize, usize), Ref>,
 }
 
 impl Ctx {
@@ -315,9 +317,13 @@ impl Writer<'_> {
     }
 
     fn image(&mut self, im: &ImagePrim, pdf: &mut Pdf) -> Result<()> {
-        let id = self.cx.alloc();
+        let written = self.cx.pictures.get(&im.pixels()).copied();
+        let id = written.unwrap_or_else(|| self.cx.alloc());
+        self.cx.pictures.insert(im.pixels(), id);
         let (w, h) = (im.rgb.width() as i32, im.rgb.height() as i32);
-        if let Some(jpeg) = &im.jpeg {
+        if written.is_some() {
+            // (it is in the file already)
+        } else if let Some(jpeg) = &im.jpeg {
             // the picture's own JPEG, as it is: no second lossy pass
             let gray = super::ir::jpeg_components(jpeg) == Some(1);
             let mut x = pdf.image_xobject(id, jpeg);
@@ -565,7 +571,7 @@ pub fn write_opts(doc: &Doc, opts: &PdfOpts) -> Result<Vec<u8>> {
     let mut pdf = Pdf::new();
     let catalog = Ref::new(1);
     let tree = Ref::new(2);
-    let mut cx = Ctx { faces: (0..font::NFACES).map(|_| None).collect(), font_refs: Vec::new(), next: 3 };
+    let mut cx = Ctx { faces: (0..font::NFACES).map(|_| None).collect(), font_refs: Vec::new(), next: 3, pictures: Default::default() };
     let font_refs: Vec<Ref> = (0..font::NFACES).map(|_| cx.alloc()).collect();
     cx.font_refs = font_refs.clone();
     let mut kids = Vec::new();

@@ -146,7 +146,7 @@ pub fn bytes_of(items: &[Prim]) -> usize {
         .map(|p| match p {
             Prim::Path(pp) => 96 + pp.segs.len() * 56 + pp.prov.as_ref().map_or(0, |pv| 24 + pv.edge.path.len() * 4),
             Prim::Text(t) => 96 + t.text.len(),
-            Prim::Image(i) => 64 + i.rgb.as_raw().len() / 8,
+            Prim::Image(i) => 64 + i.rgb.as_raw().len() + i.alpha.as_ref().map_or(0, |a| a.len()),
             Prim::Group(g) => 96 + g.alt.as_ref().map_or(0, String::len) + bytes_of(&g.children),
             Prim::Hatch(h) => 160 + h.lines.len() * 32 + h.rings.iter().map(|r| r.len() * 16).sum::<usize>(),
             Prim::Lines(l) => 96 + l.bytes(),

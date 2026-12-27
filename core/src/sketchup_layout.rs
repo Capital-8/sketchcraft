@@ -939,10 +939,21 @@ struct Stats {
     rtf_read: usize,
     /// points, edges and faces by where they are, so each new one isn't compared with all of them
     look: Lookup,
-    /// the materials made for each picture, one for each size it is placed at
-    pictures: HashMap<String, Vec<String>>,
+    /// the materials made for each picture
+    pictures: HashMap<String, PictureMade>,
     /// how many bytes of pictures the model holds again for another size
     picture_copies: usize,
+}
+
+/// The first material made for a picture, and the one for each size it is placed at (by `size_step`).
+struct PictureMade {
+    first: String,
+    sizes: HashMap<(i64, i64), String>,
+}
+
+/// A length in steps of a ten-thousandth of itself: two that near each other are in one step or in steps side by side.
+fn size_step(a: f64) -> i64 {
+    (a.ln() * 1e4).floor() as i64
 }
 
 struct Importer<'a> {
@@ -987,13 +998,15 @@ impl Importer<'_> {
     /// The material of a package picture shown `w` by `h` metres, and whether it is of that size. A picture is kept once
     /// for each size it is placed at, until the copies come to `MAX_PICTURE_COPIES`; after that the first one serves.
     fn picture_material(&mut self, target: &str, reference: &str, w: f64, h: f64) -> Option<(String, bool)> {
-        let made = self.stats.pictures.get(target).cloned().unwrap_or_default();
+        let step = (size_step(w), size_step(h));
+        let made = self.stats.pictures.get(target);
         let near = |a: f64, b: f64| (a - b).abs() <= 1e-4 * a.max(b);
         let size = |name: &String| self.model.materials.get(name).and_then(|m| m.texture.as_ref()).map(|t| (t.width, t.height));
-        if let Some(name) = made.iter().find(|n| size(n).is_some_and(|(a, b)| near(a, w) && near(b, h))) {
+        let beside = (-1..=1).flat_map(|i| (-1..=1).map(move |j| (step.0.saturating_add(i), step.1.saturating_add(j))));
+        if let Some(name) = made.and_then(|p| beside.filter_map(|at| p.sizes.get(&at)).find(|n| size(n).is_some_and(|(a, b)| near(a, w) && near(b, h)))) {
             return Some((name.clone(), true));
         }
-        let data = match made.first() {
+        let data = match made.map(|p| &p.first) {
             Some(first) => {
                 let data = &self.model.materials.get(first)?.texture.as_ref()?.data;
                 if self.stats.picture_copies + data.len() > MAX_PICTURE_COPIES {
@@ -1011,7 +1024,7 @@ impl Importer<'_> {
         let name = format!("LayOut image {} {}", short_name(reference.trim_start_matches("id")), self.model.new_id());
         let texture = Texture { data, width: w, height: h, project: None, origin: None };
         self.model.materials.insert(name.clone(), Material { color: [1.0, 1.0, 1.0], texture: Some(texture), ..Default::default() });
-        self.stats.pictures.entry(target.to_string()).or_default().push(name.clone());
+        self.stats.pictures.entry(target.to_string()).or_insert_with(|| PictureMade { first: name.clone(), sizes: HashMap::new() }).sizes.insert(step, name.clone());
         Some((name, true))
     }
 

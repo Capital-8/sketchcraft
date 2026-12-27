@@ -85,6 +85,7 @@ pub fn build_opts_size(m: &Model, sw: f64, sh: f64, project: &str, mut pages: Ve
     pens.hatches = o.cache.map(|c| c.hatches.clone());
     // the model's world geometry once for every viewport (kept with the drawings between changes)
     pens.world = Some(o.cache.map_or_else(Default::default, |c| c.world()));
+    pens.art = std::sync::Arc::new(super::project::ArtPool::of(pages.iter().flat_map(|p| &p.viewports).filter(|v| v.page_art).count()));
     let total = o.total.unwrap_or(pages.len());
     let mut doc = Doc { title: project.to_string(), lang: String::new(), pages: Vec::new() };
     let set_size = (sw, sh);

@@ -966,7 +966,7 @@ pub(super) fn drop_legacy(v: &mut Viewport, key: &str) {
 
 /// A saved sheet as the page description the PDF writer takes: its viewports, line work, text, dimensions and tables
 /// in stacking order.
-pub(super) fn page_of(m: &Model, sheet: Id) -> PageSpec {
+pub fn page_of(m: &Model, sheet: Id) -> PageSpec {
     let s = &m.sheets[&sheet];
     let mut vps: Vec<(i32, Id, &Viewport)> = m.sheet_items.iter().filter_map(|(id, i)| if let SheetItem::Known(ItemKind::Viewport(v)) = &**i { (v.sheet == sheet).then_some((v.z, *id, v)) } else { None }).collect();
     vps.sort_by_key(|(z, id, _)| (*z, *id));

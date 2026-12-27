@@ -59,6 +59,8 @@ mod tags;
 
 pub use command::{Command, Factor, LookArgs};
 pub use sections::cut_answer;
+#[doc(hidden)]
+pub use sheets::page_of as saved_page;
 
 
 
