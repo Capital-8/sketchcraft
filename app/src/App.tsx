@@ -28,7 +28,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { drainOpenRequests } from "./openrequest";
 import { oneAtATime } from "./callqueue";
-import { blenderHere, browserSnapshot, exec, execPlugin, inTauri, inWasm, loadScene, modelRevision, onMobileApp, sync, type Reply, type Scene, type Vec3 } from "./engine";
+import { blenderHere, browserSnapshot, exec, execPlugin, inTauri, inWasm, loadScene, modelChange, modelRevision, onMobileApp, sync, type Reply, type Scene, type Vec3 } from "./engine";
 import { browserCopyHistory, forgetBrowserCopy, loadAutosaveMinutes, readBrowserCopy, saveAutosaveMinutes, worthKeeping, writeBrowserCopy, type BrowserCopy } from "./autosave";
 import { isModelPath } from "./files";
 import { fileWatch, type FileChange } from "./filewatch";
@@ -109,7 +109,9 @@ import { PagesPanel } from "./paper/PagesPanel";
 import { LayoutStage } from "./paper/LayoutStage";
 import { LayoutInspector } from "./paper/Inspector";
 import { AppearanceDialog, WorkspaceDialog } from "./appearance";
-import { WorkspaceStrip } from "./wsstrip";
+import { WorkspaceStrip, wheelSideways } from "./wsstrip";
+import { SAVED_SCENE_MS, saveScene, showSceneTab } from "./scenesave";
+import { SAVE_SCENE } from "./emptymenu";
 import { setExtraButtons, Toolbar } from "./toolbar";
 import { ArrangeLayer, FloatingSets, Grip, PanelHandle, panelStyle, ToolDocks, useArrangement, useDesktop, useSetName, type SetLook } from "./arranger";
 import { isMoved, MAIN, PLUGIN_SET, split, tracks, type Edge } from "./arrange";
@@ -153,7 +155,7 @@ import { DEFAULT_VPAINT, effectiveRadius, sceneDiagonal, type VPaintSettings } f
 import { DEFAULT_TPAINT, paintMaterialOf, type TPaintSettings } from "./texturepaint";
 import { exportTexture, TexturePaintPanel } from "./texturepaintpanel";
 import { editInPhotoCraft, photocraftHere } from "./photocraft";
-import { openInRenderCraft } from "./rendercraft";
+import { openInRenderCraft, updateRenderCraft, type View } from "./rendercraft";
 import { paintInTextureCraft, textureCraftFound } from "./texturecraft";
 import { targetIds } from "./projection";
 import { fixCommand, fixSummary, type FixReply } from "./fixmodel";
@@ -215,6 +217,12 @@ const DEFAULT_BUILD: BuildSettings = {
   gridSpacing: 1,
   contourSpacing: 1,
 };
+
+/** What an export left out or drew otherwise, as the engine says it, after the message that it is done. */
+function exportWarnings(r: { warnings?: unknown }): string {
+  const w = Array.isArray(r.warnings) ? r.warnings.filter((x): x is string => typeof x === "string") : [];
+  return w.length ? ` (${w.slice(0, 3).join("; ")}${w.length > 3 ? "; …" : ""})` : "";
+}
 
 function loadBuild(): BuildSettings {
   return savedSettings("sketchcraft.build", DEFAULT_BUILD, { roofKind: ["gable", "hip", "shed"], roomOpening: ["door", "window"], stairRailing: ["none", "left", "right", "both"], railProfile: [...PROFILE_IDS], sweepProfile: [...PROFILE_IDS] });
@@ -330,12 +338,8 @@ function ModelingApp() {
     const { render, ...style } = r.style as Partial<Styles> & { render?: unknown };
     renderSettings.current = readSceneRender(render);
     setStyles((s) => styleForModel(s, style));
-    const sec = r.section as number[] | null | undefined;
-    if (sec && sec.length === 6) api.current?.setSection([sec[0], sec[1], sec[2]], [sec[3], sec[4], sec[5]]);
-    else {
-      api.current?.clearSection();
-      setSection(false);
-    }
+    // show_view already restores (or clears) the section in the same undo step.
+    setSection(Array.isArray(r.section) && r.section.length === 6);
   };
   const [showSkins, setShowSkins] = useState(false);
   const [showPhotoModel, setShowPhotoModel] = useState(false);
@@ -348,15 +352,23 @@ function ModelingApp() {
   // Live link (#299): the model re-exported for a renderer after changes settle (desktop app only)
   const [showLiveLink, setShowLiveLink] = useState(false);
   const [showGroup, setShowGroup] = useState(false);
+  const renderCraftView = useRef<View | null>(null);
   const [linkStatus, setLinkStatus] = useState<LinkStatus>(LiveLink.idle());
   const liveLink = useMemo(
     () =>
       new LiveLink({
         write: async (cfg: LinkConfig) => {
+          if (cfg.format === "rendercraft") {
+            // (the same first view each time: the camera set up in RenderCraft isn't pulled about)
+            if (await updateRenderCraft({ view: renderCraftView.current, t: trRef.current })) return null;
+            liveLinkRef.current?.stop();
+            say(trRef.current("livelink.rcClosed"));
+            return null;
+          }
           const r = await exec({ cmd: `export_${cfg.format}`, path: cfg.path });
           return r.ok ? null : String(r.error ?? "export failed");
         },
-        revision: modelRevision,
+        revision: modelChange,
         now: () => Date.now(),
         setTimer: (fn, ms) => setTimeout(fn, ms),
         clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
@@ -674,6 +686,43 @@ function ModelingApp() {
     [withBusy, runInner, say]
   );
 
+  /** the scene saved a moment ago: its tab is marked, and scrolled into sight, for a few seconds */
+  const [savedScene, setSavedScene] = useState<{ name: string } | null>(null);
+  const savedTab = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!savedScene) return;
+    showSceneTab(savedTab.current, window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const timer = window.setTimeout(() => setSavedScene(null), SAVED_SCENE_MS);
+    return () => window.clearTimeout(timer);
+  }, [savedScene]);
+  /** Save the view as a scene (scenesave.ts): the Views panel, the Previz strip, the render window and the right-click menu */
+  const savingScene = useRef(false);
+  const saveSceneAs = async (typed = "", only?: number[]): Promise<string | null> => {
+    // one at a time: Enter pressed again in the Views box while a question is open doesn't line up a second one
+    if (savingScene.current) return null;
+    savingScene.current = true;
+    try {
+      return await saveScene(
+        {
+          names: () => sceneRef.current?.views.map((v) => v.name) ?? [],
+          shot: () => (api.current ? { ...api.current.camera(), ...sceneProps() } : null),
+          ask,
+          confirm: askYesNo,
+          run,
+          tr,
+          saved: (name) => {
+            setSavedScene({ name });
+            say(tr("render.sceneSaved").replace("{name}", () => name));
+          },
+        },
+        typed,
+        only,
+      );
+    } finally {
+      savingScene.current = false;
+    }
+  };
+
   // dev builds: the UI tests drive the engine this page runs, then show its answer (the browser engine has no bridge
   // for them to call; tools/demos/lib.mjs, SKETCHCRAFT_ENGINE=wasm)
   useEffect(() => {
@@ -963,7 +1012,15 @@ function ModelingApp() {
   // Open in RenderCraft: the model as it is now, from this view; asks before getting RenderCraft when it isn't here
   const askRenderCraft = () => {
     const cam = api.current?.camera();
-    void openInRenderCraft({ view: cam ? { eye: [...cam.eye], target: [...cam.target], fov: cam.fov } : null, say, confirm: askYesNo, t: tr });
+    renderCraftView.current = cam ? { eye: [...cam.eye], target: [...cam.target], fov: cam.fov } : null;
+    return openInRenderCraft({ view: renderCraftView.current, say, confirm: askYesNo, t: tr });
+  };
+  const startLink = async (cfg: LinkConfig) => {
+    // its window opens first (RenderCraft is offered when it isn't here); nothing is linked if it doesn't
+    if (cfg.format === "rendercraft" && !(await askRenderCraft())) return;
+    rememberLink(currentFile, cfg);
+    liveLink.start(cfg);
+    say(tr("livelink.on").replace("{name}", () => baseName(cfg.path)));
   };
   const askShareModel = () => {
     // what is open is only a part, and its groups have their own numbers
@@ -1236,7 +1293,7 @@ function ModelingApp() {
     backAsked.current = true;
     void run({ cmd: "lay_out_parts", on: false });
   }, [run]);
-  const { skin, wearSkin, follow, setFollow, wsId, layout: chosenLayout, setLayout, ws, editWs, switchWs, tray, setTray, trayOpen, setTrayOpen } = useLook({ tool, chooseTool, setStyles, setTab });
+  const { icons: iconSets, skin, wearSkin, follow, setFollow, wsId, layout: chosenLayout, setLayout, ws, editWs, switchWs, tray, setTray, trayOpen, setTrayOpen } = useLook({ tool, chooseTool, setStyles, setTab });
   // tool sets and panels pulled out, docked and locked (#627): a desktop pointer only, kept per layout and workspace
   // a phone has one screen of its own (phoneui.tsx), whatever layout was picked for bigger ones: one bar, the tools by the
   // thumb, and the panels in one drawer that is closed until it is asked for
@@ -2062,7 +2119,7 @@ function ModelingApp() {
     />
   );
   const outlinerEl = scene && <Outliner scene={selectable(scene)} sel={sel} setSel={setSel} run={run} byTag={!!styles.byTag} setByTag={setByTag} />;
-  const viewsEl = scene && <Views scene={scene} run={run} camera={() => ({ ...api.current!.camera(), ...sceneProps() })} goTo={(c) => showView(c as Parameters<typeof showView>[0])} onMatchPhoto={startMatch} onPhotoModel={() => setShowPhotoModel(true)} onPhotoScan={() => setShowScan(true)} onRefImage={() => setShowRef(true)} selected={selIds(sel)} />;
+  const viewsEl = scene && <Views scene={scene} run={run} saveScene={saveSceneAs} goTo={(c) => showView(c as Parameters<typeof showView>[0])} onMatchPhoto={startMatch} onPhotoModel={() => setShowPhotoModel(true)} onPhotoScan={() => setShowScan(true)} onRefImage={() => setShowRef(true)} selected={selIds(sel)} />;
   // the Classic tray: the same panels, stacked and collapsible (tray.ts has the order)
   const trayOn = trayShown(layout, tray);
   // Previz hosts Live render's controls in its own panel: while that panel is on screen there is no floating one
@@ -2486,7 +2543,7 @@ function ModelingApp() {
       section={section}
       setSection={setSectionOn}
       floorsInPanel={showSide && curTab === "floors"}
-      actions={{ blueprint: file.blueprint, sheets: () => setShowSheets(true), layout: openLayout, location: () => setShowLocation(true), render: () => requestRender("photo"), animation: () => setShowTimeline((v) => !v), showView: (v) => showView(v), sceneProps, roundCorner: askRoundCorner }}
+      actions={{ blueprint: file.blueprint, sheets: () => setShowSheets(true), layout: openLayout, location: () => setShowLocation(true), render: () => requestRender("photo"), animation: () => setShowTimeline((v) => !v), showView: (v) => showView(v), saveScene: () => saveSceneAs(), roundCorner: askRoundCorner }}
     />
   );
 
@@ -2740,12 +2797,12 @@ function ModelingApp() {
         </Toolbar>
         )}
 
-        <div className={`views${viewsMore ? " more" : ""}${viewsOpen ? " open" : ""}`}>
+        <div className={`views${viewsMore ? " more" : ""}${viewsOpen ? " open" : ""}`} onWheel={wheelSideways}>
           {/* scene tabs, one click away (SketchUp): always in the Desktop layout, in the others once there are scenes */}
           {(layout === "desktop" || (scene?.views.length ?? 0) > 0) && (
             <>
               {scene?.views.map((v) => (
-                <button key={v.name} className="su-scene" onClick={() => void showView(v)} title={tr("app.gotoView").replace("{name}", () => String(v.name))}>
+                <button key={v.name} ref={v.name === savedScene?.name ? savedTab : undefined} className={`su-scene${v.name === savedScene?.name ? " saved" : ""}`} onClick={() => void showView(v)} title={tr("app.gotoView").replace("{name}", () => String(v.name))}>
                   {v.name}
                 </button>
               ))}
@@ -2959,7 +3016,7 @@ function ModelingApp() {
             initial={rememberedLink(currentFile)}
             modelName={docName}
             time={clock}
-            onStart={(cfg) => (rememberLink(currentFile, cfg), liveLink.start(cfg), say(tr("livelink.on").replace("{name}", () => baseName(cfg.path))))}
+            onStart={(cfg) => void startLink(cfg)}
             onStop={() => (liveLink.stop(), say(tr("livelink.off")))}
             onClose={() => setShowLiveLink(false)}
           />
@@ -2971,7 +3028,7 @@ function ModelingApp() {
         {showFlipExport && scene && <FlipbookExportDialog scene={scene} camera={() => ({ ...api.current!.camera() })} base={modelBase(currentFile)} onClose={() => setShowFlipExport(false)} onToast={say} />}
         {showRef && scene && <RefImageDialog scene={scene} run={run} onClose={() => setShowRef(false)} onToast={say} />}
         {showPhotoModel && scene && <PhotoModeler scene={scene} run={run} onClose={() => setShowPhotoModel(false)} onToast={say} />}
-        {showSkins && <AppearanceDialog current={skin} onPick={wearSkin} follow={follow} onFollow={setFollow} onClose={() => setShowSkins(false)} onToast={say} layout={chosenLayout} onLayout={setLayout} tray={tray} onTray={setTray} />}
+        {showSkins && <AppearanceDialog icons={iconSets} current={skin} onPick={wearSkin} follow={follow} onFollow={setFollow} onClose={() => setShowSkins(false)} onToast={say} layout={chosenLayout} onLayout={setLayout} tray={tray} onTray={setTray} />}
         {pluginForm && (
           <ErrorBoundary onError={() => pluginForm.done(null)} fallback={() => null}>
             <PluginFormDialog form={pluginForm.form} plugin={pluginForm.plugin} units={scene?.units || "m"} done={pluginForm.done} stop={pluginForm.stop} />
@@ -3045,14 +3102,7 @@ function ModelingApp() {
           <RenderDialog
             initial={renderSettings.current}
             remember={rememberRender}
-            saveScene={async () => {
-              const name = (await ask(tr("wsstrip.nameScene"), tr("wsstrip.sceneDefault").replace("{n}", () => String((scene?.views.length ?? 0) + 1))))?.trim();
-              if (name && api.current) {
-                if (scene?.views.some((v) => v.name === name) && !(await askYesNo(name, tr("save.overwrite"), tr("menu.save")))) return;
-                const r = await run({ cmd: "save_view", name, ...api.current.camera(), ...sceneProps() });
-                if (r.ok) say(tr("render.sceneSaved").replace("{name}", () => name));
-              }
-            }}
+            saveScene={() => void saveSceneAs()}
             camera={() => (styles.parallel ? farCamera(api.current!.camera()) : api.current!.camera())}
             section={() => {
               const sp = api.current?.sectionPlane();
@@ -3174,12 +3224,12 @@ function ModelingApp() {
               setShowSheets(false);
               say(tr("app.sheetsDrawing"));
               const r = await run({ cmd: "export_sheets", path, ...spec });
-              if (r.ok) say(tr(r.pages === 1 ? "app.sheets.one" : "app.sheets.many").replace("{n}", () => String(String(r.pages))).replace("{file}", () => String(path.split("/").pop() ?? "")));
+              if (r.ok) say(tr(r.pages === 1 ? "app.sheets.one" : "app.sheets.many").replace("{n}", () => String(String(r.pages))).replace("{file}", () => String(path.split("/").pop() ?? "")) + exportWarnings(r));
             }}
           />
         )}
         {scene && animateWs && <TimeSlider scene={scene} sel={animSel} run={run} onToast={say} />}
-        {menu && scene && <ContextMenu x={menu.x} y={menu.y} close={() => setMenu(null)} items={contextItems(selectable(scene), sel, run, setSel, () => api.current?.fit(), api.current?.sectionPlane(), (id) => api.current?.editCage(id), say, { subdivide: askSubdivide, subdBox: addSubdBox, projectTexture: askProjection, positionTexture: askPosition, simplify: askSimplify, editCurve: (edge) => void api.current?.editCurve(edge) }, menuActions, tr)} />}
+        {menu && scene && <ContextMenu x={menu.x} y={menu.y} close={() => setMenu(null)} items={contextItems(selectable(scene), sel, run, setSel, () => api.current?.fit(), api.current?.sectionPlane(), (id) => api.current?.editCage(id), say, { subdivide: askSubdivide, subdBox: addSubdBox, projectTexture: askProjection, positionTexture: askPosition, simplify: askSimplify, editCurve: (edge) => void api.current?.editCurve(edge) }, { ...menuActions, [SAVE_SCENE]: { run: () => void saveSceneAs(), enabled: !inLayout } }, tr)} />}
       </main>
 
       {phoneUi && !inLayout && <PhoneDock ws={wsId} tools={sorted.bar.flat()} extra={sorted.plugins.length ? allExtra : []} tool={tool} choose={(id) => chooseTool(id as Tool)} onCustomize={() => setShowWs(true)} />}

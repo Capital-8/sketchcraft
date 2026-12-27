@@ -72,7 +72,8 @@ impl Volume {
             // overhead up to 2.8 m above the floor
             return Volume::Prism { proj, rect, z: Some((floor - 0.02, z.max(floor + 2.8) + 0.05)), floor: Some(floor), half: None, views: v.scene.is_some() };
         }
-        let Some(d) = scale.filter(|_| !v.raster) else { return Volume::Raster };
+        // a LayOut page's fills and pictures wear materials, like a picture does
+        let Some(d) = scale.filter(|_| !v.raster && !v.page_art) else { return Volume::Raster };
         let Some(a) = v.anchor else { return Volume::All };
         let (look, _, views) = super::project::look_of(m, v, DVec3::ZERO);
         if look.length_squared() < 1e-12 {
@@ -145,7 +146,7 @@ pub fn bytes_of(items: &[Prim]) -> usize {
         .map(|p| match p {
             Prim::Path(pp) => 96 + pp.segs.len() * 56 + pp.prov.as_ref().map_or(0, |pv| 24 + pv.edge.path.len() * 4),
             Prim::Text(t) => 96 + t.text.len(),
-            Prim::Image(i) => 64 + i.rgb.as_raw().len() / 8,
+            Prim::Image(i) => 64 + i.rgb.as_raw().len() + i.alpha.as_ref().map_or(0, |a| a.len()),
             Prim::Group(g) => 96 + g.alt.as_ref().map_or(0, String::len) + bytes_of(&g.children),
             Prim::Hatch(h) => 160 + h.lines.len() * 32 + h.rings.iter().map(|r| r.len() * 16).sum::<usize>(),
             Prim::Lines(l) => 96 + l.bytes(),

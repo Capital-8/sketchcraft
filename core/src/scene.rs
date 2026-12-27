@@ -272,6 +272,15 @@ pub struct Layout {
     pub tris: Vec<(Key, usize)>,
     /// chunk, edges, soft edges
     pub edges: Vec<(Key, usize, usize)>,
+    /// the pictures the triangles name by number (`triTex`), in that order; empty when nothing wears one (#978)
+    pub textures: Vec<String>,
+    /// which lists that most scenes leave out this one has: texture coordinates, which triangles have their own, and how
+    /// solid each one looks. A delta fills them in; what needs one the scene lacks is sent whole
+    pub uvs: bool,
+    pub tri_uv: bool,
+    pub solid: bool,
+    /// the lines of what is hidden, as the scene last sent them (see `ghost_edges`, #978)
+    pub ghosts: Vec<f32>,
 }
 
 /// The triangle lists of a scene (or of one chunk of it).
@@ -301,9 +310,13 @@ struct Tris {
 }
 
 impl Tris {
-    /// nothing a delta can't carry: no pictures, vertex colours, unwrapped or see-through faces
+    /// nothing special at all: no pictures, vertex colours, unwrapped or see-through faces (what instancing draws)
     fn plain(&self) -> bool {
-        self.textures.is_empty() && !self.any_vcol && !self.any_own_uv && !self.any_clear && !self.tri_tex.iter().any(|t| *t >= 0)
+        self.textures.is_empty() && !self.pictured() && !self.any_vcol && !self.any_own_uv && !self.any_clear
+    }
+
+    fn pictured(&self) -> bool {
+        self.tri_tex.iter().any(|t| *t >= 0)
     }
 }
 
@@ -602,6 +615,27 @@ pub fn build_parts_with<'a>(root: &Model, at: impl Into<Editing<'a>>, instancing
         add_edges(root, if too_heavy.is_some() { Vec::new() } else { root.world_edges() }, &figs, &mut fig_tris, &mut segs);
     }
 
+    // Pine pads belong to their trunk for picking. They have no editable
+    // edges, and placements with attributes already fall back to full refresh.
+    if too_heavy.is_none() {
+        crate::pine::draw(root, None, &mut |owner, points, color| {
+            let rgb = color.map(|v| v as f32 / 255.0);
+            tris.colors.extend(rgb);
+            tris.back_colors.extend(rgb);
+            tris.pbr.extend([0.85, 0.0]);
+            tris.solid.push(1.0);
+            for p in points {
+                tris.positions.extend(p.as_vec3().to_array());
+                tris.uvs.extend([0.0, 0.0]);
+                tris.vcolors.extend([1.0, 1.0, 1.0]);
+            }
+            tris.tri_face.push(owner);
+            tris.tri_tex.push(-1);
+            tris.tri_uv.push(0);
+            tris.runs.push((Key::Inst(owner), 1));
+        });
+    }
+
     // editable faces: top level, or the definition being edited (in world space)
     let (m, t) = match ctx.and_then(|d| root.definitions.get(&d)) {
         Some(def) => (&*def.model, opened.transform),
@@ -643,11 +677,18 @@ pub fn build_parts_with<'a>(root: &Model, at: impl Into<Editing<'a>>, instancing
     }).collect();
     let ghost = if too_heavy.is_some() { Vec::new() } else { ghost_edges(root) };
     // a scene a delta can follow (see `delta`): nothing that comes from the whole model rather than from its chunks
-    let layout = (groups.is_empty() && too_heavy.is_none() && ctx.is_none() && fig_tris.is_empty() && tris.plain() && !tris.any_own_uv && segs.style_table.is_empty() && seams.is_empty() && ghost.is_empty() && delta_model_ok(root))
-        .then(|| Layout { tris: std::mem::take(&mut tris.runs), edges: std::mem::take(&mut segs.runs) });
+    let layout = (groups.is_empty() && too_heavy.is_none() && ctx.is_none() && fig_tris.is_empty() && !tris.any_vcol && segs.style_table.is_empty() && seams.is_empty() && delta_model_ok(root)).then(|| Layout {
+        tris: std::mem::take(&mut tris.runs),
+        edges: std::mem::take(&mut segs.runs),
+        textures: if textured { tris.textures.iter().filter_map(|t| t.as_str().map(str::to_string)).collect() } else { Vec::new() },
+        uvs: textured,
+        tri_uv: tris.any_own_uv,
+        solid: tris.any_clear,
+        ghosts: ghost.clone(),
+    });
     let Tris { positions, colors, back_colors, tri_face, uvs, vcolors, any_vcol, tri_tex, tri_uv, any_own_uv, pbr, solid, any_clear, .. } = tris;
     let Segs { edges, edge_ids, soft_edges, edge_style, style_table, .. } = segs;
-    let arrays = vec![
+    let mut arrays = vec![
         ("positions", Arr::F32(positions, 1e-5)),
         ("colors", Arr::F32(colors, 1e-3)),
         ("backColors", Arr::F32(back_colors, 1e-3)),
@@ -671,6 +712,19 @@ pub fn build_parts_with<'a>(root: &Model, at: impl Into<Editing<'a>>, instancing
         ("insideEdges", Arr::F32(inside.edges, 1e-5)),
         ("insideEdgeIds", Arr::U32(inside.edge_ids)),
     ];
+    // Keep the scenery out of all model lists (in particular the mesh used for picking).
+    let land = crate::environment::landscape::build(root.environment.as_deref());
+    if !land.is_empty() {
+        let mut buffer = Vec::with_capacity(land.len() * 18);
+        for tri in land {
+            let rgb = tri.color.map(|c| (c as f32 / 255.0).powf(2.2));
+            for point in tri.points {
+                buffer.extend(point.to_array());
+                buffer.extend(rgb);
+            }
+        }
+        arrays.push(("landscape", Arr::F32(buffer, 1e-5)));
+    }
     (out, Bulk { arrays, faces, edges: edge_list, layout, instanced: groups })
 }
 
@@ -759,11 +813,13 @@ impl IGroup {
 /// its component is placed at least `MIN_INSTANCES` times (and the copies add up to `MIN_INSTANCED_TRIANGLES`) by placements that draw the same way: shown, not mirrored,
 /// no Dynamic Component attributes, not face-me, and (when tags have line styles) untagged. A component is when what
 /// it draws is plain: no pictures, painted vertices or unwrapped faces, no line weights of its own, and it has
-/// triangles. Anything else stays in the flat lists, so the scene holds it as it always did. With anything hidden
-/// nothing is (View > Hidden Geometry draws the hidden things' lines from the whole expanded model).
+/// triangles. Anything else stays in the flat lists, so the scene holds it as it always did. Hidden Geometry gets
+/// its lines separately from the full model in `ghost_edges`, independent of which placements are instanced. With
+/// something hidden, as in most imported files, nothing is instanced while an edit can still be sent on its own (#978): an
+/// instanced scene is sent whole after every edit.
 fn plan_instancing(root: &Model) -> Option<(std::collections::HashSet<u32>, Vec<IGroup>)> {
     use std::collections::{BTreeMap, HashSet};
-    if any_hidden(root) {
+    if any_hidden(root) && delta_model_ok(root) {
         return None;
     }
     let mut by_def: BTreeMap<u32, Vec<(u32, glam::DMat4)>> = BTreeMap::new();
@@ -772,7 +828,7 @@ fn plan_instancing(root: &Model) -> Option<(std::collections::HashSet<u32>, Vec<
         if def.face_me || !def.attrs.is_empty() || !inst.attrs.is_empty() {
             continue;
         }
-        if !root.tag_visible(&inst.tag) || !root.group_visible(inst.parent) || (inst.tag.is_some() && !root.drafting.tag_styles.is_empty()) {
+        if inst.hidden || !root.tag_visible(&inst.tag) || !root.group_visible(inst.parent) || (inst.tag.is_some() && !root.drafting.tag_styles.is_empty()) {
             continue;
         }
         let t = inst.transform;
@@ -904,6 +960,7 @@ fn rest_of_scene(root: &Model, at: Editing, opened: &Opened, m: &Model, textures
             "metalness": m.metalness,
             "glass": m.glass,
             "emission": m.emission,
+            "lamp": m.lamp,
             "maps": m.maps.as_ref().map(|k| json!({"roughness": k.roughness, "metalness": k.metalness, "normal": k.normal, "normalStrength": k.normal_strength})),
         })).collect::<Vec<_>>(),
         // face-me figures: triangles and edges around their own point, and the
@@ -937,6 +994,8 @@ fn rest_of_scene(root: &Model, at: Editing, opened: &Opened, m: &Model, textures
         "classes": root.classes,
         "location": root.location,
         "environment": root.environment,
+        // the placements plants grow on: a landscape is laid out without them (viewport/landscape.ts)
+        "planted": if root.environment.is_some() { crate::pine::owners(root).into_iter().collect::<Vec<_>>() } else { Vec::new() },
         "hdri": root.hdri.as_ref().map(|h| json!({"id": hdri_id(&h.data), "rotation": h.rotation, "strength": h.strength})),
         "photoPoints": root.photo_points,
         "cages": root.cages.iter().filter(|(g, _)| root.groups.contains_key(g)).map(|(g, c)| (g.to_string(), c.for_window())).collect::<std::collections::BTreeMap<_, _>>(),
@@ -960,13 +1019,13 @@ fn rest_of_scene(root: &Model, at: Editing, opened: &Opened, m: &Model, textures
     out
 }
 
-/// Segments of everything that is hidden (and nothing else), for the viewer's View > Hidden Geometry: the edges of
-/// the model with every hidden flag cleared, less the ones that already draw. Empty when nothing is hidden.
 /// Anything hidden (a face, an edge, a group or a placement).
-fn any_hidden(root: &Model) -> bool {
+pub(crate) fn any_hidden(root: &Model) -> bool {
     root.faces.values().any(|f| f.hidden) || root.edges.values().any(|e| e.hidden) || root.groups.values().any(|g| g.hidden) || root.instances.values().any(|i| i.hidden)
 }
 
+/// Segments of everything that is hidden (and nothing else), for the viewer's View > Hidden Geometry: the edges of
+/// the model with every hidden flag cleared, less the ones that already draw. Empty when nothing is hidden.
 fn ghost_edges(root: &Model) -> Vec<f32> {
     if !any_hidden(root) {
         return Vec::new();
@@ -1021,12 +1080,10 @@ pub struct SceneCache {
 }
 
 /// A model a delta can follow: nothing that comes from the whole model rather than from its chunks (Dynamic Component
-/// attributes read their neighbours, face-me figures are drawn on their own, hidden things have ghost lines, marked
-/// seams have their own list).
+/// attributes read their neighbours, face-me figures are drawn on their own, marked seams have their own list).
 pub fn delta_model_ok(root: &Model) -> bool {
     root.definitions.values().all(|d| d.attrs.is_empty() && !d.face_me && d.model.instances.values().all(|i| i.attrs.is_empty()))
         && root.instances.values().all(|i| i.attrs.is_empty())
-        && !any_hidden(root)
         && !root.edges.values().any(|e| e.seam)
 }
 
@@ -1160,6 +1217,53 @@ fn append(dst: &mut Tris, src: Tris) {
     dst.pbr.extend(src.pbr);
     dst.tri_face.extend(src.tri_face);
     dst.tri_tex.extend(src.tri_tex);
+    dst.uvs.extend(src.uvs);
+    dst.tri_uv.extend(src.tri_uv);
+    dst.solid.extend(src.solid);
+}
+
+/// Number a chunk's pictures as the scene the page holds does, adding the ones it has not seen.
+fn name_pictures(chunk: &mut Tris, names: &mut Vec<String>) {
+    let to: Vec<i32> = chunk
+        .textures
+        .iter()
+        .map(|t| {
+            let t = t.as_str().unwrap_or_default();
+            let at = names.iter().position(|n| n == t).unwrap_or_else(|| {
+                names.push(t.to_string());
+                names.len() - 1
+            });
+            at as i32
+        })
+        .collect();
+    for t in chunk.tri_tex.iter_mut().filter(|t| **t >= 0) {
+        *t = to[*t as usize];
+    }
+}
+
+/// `ghost_edges` after a change that only drew new lines (`only_lines`), from the list before it: a line that now shows
+/// is not a ghost any more. None when it takes the whole model to know (it is expanded twice for that, #978).
+fn ghosts_after_new_lines(old: &Model, now: &Model, before: &[f32], drawn: &Segs, only_lines: bool, added: &std::collections::BTreeSet<u32>) -> Option<Vec<f32>> {
+    if !any_hidden(now) {
+        return Some(Vec::new());
+    }
+    if !only_lines || old.groups != now.groups || old.tags != now.tags {
+        return None;
+    }
+    let at: std::collections::HashMap<u32, usize> = drawn.edge_ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+    let mut shown = std::collections::HashSet::new();
+    for id in added {
+        // (a new line that is soft, or that does not show, may be a ghost itself)
+        let i = *at.get(id)?;
+        shown.insert(segment_key(&drawn.edges[i * 6..i * 6 + 6]));
+    }
+    Some(before.chunks_exact(6).filter(|s| !shown.contains(&segment_key(s))).flatten().copied().collect())
+}
+
+/// A segment's two ends, whichever way round it runs.
+fn segment_key(s: &[f32]) -> ([u32; 3], [u32; 3]) {
+    let (a, b) = ([s[0].to_bits(), s[1].to_bits(), s[2].to_bits()], [s[3].to_bits(), s[4].to_bits(), s[5].to_bits()]);
+    if a <= b { (a, b) } else { (b, a) }
 }
 
 /// What changed between the model `cache` was made from and `now`, as a scene delta: the small rest of the scene whole
@@ -1172,7 +1276,7 @@ fn append(dst: &mut Tris, src: Tris) {
 pub fn delta(cache: &SceneCache, now: &Model) -> Option<(Value, Bulk, Layout)> {
     use std::collections::{BTreeSet, HashSet};
     let old = &cache.model;
-    if !delta_model_ok(now) || old.materials != now.materials || old.drafting != now.drafting {
+    if !delta_model_ok(now) || old.environment != now.environment || old.materials != now.materials || old.drafting != now.drafting {
         return None;
     }
     let (shown, shown_tags) = shown_changes(old, now)?;
@@ -1306,9 +1410,11 @@ pub fn delta(cache: &SceneCache, now: &Model) -> Option<(Value, Bulk, Layout)> {
         };
         let mut acc = Tris::default();
         add_faces(now, now.world_faces_of(only), &figs, &mut fig_tris, &mut acc);
-        if !acc.plain() {
+        // (painted corners are not followed; the rest only into lists the scene has)
+        if acc.any_vcol || (acc.any_own_uv && !lay.tri_uv) || (acc.any_clear && !lay.solid) || (acc.pictured() && !lay.uvs) {
             return None;
         }
+        name_pictures(&mut acc, &mut lay.textures);
         place(&mut lay.tris, key, acc.tri_face.len(), &mut tri_ops);
         append(&mut tris, acc);
     }
@@ -1328,12 +1434,20 @@ pub fn delta(cache: &SceneCache, now: &Model) -> Option<(Value, Bulk, Layout)> {
         segs.edge_ids.extend(acc.edge_ids);
         segs.soft_edges.extend(acc.soft_edges);
     }
+    // the lines of what is hidden: sent only when they are not the ones the page has
+    let ghosts = match ghosts_after_new_lines(old, now, &lay.ghosts, &segs, moved.is_empty() && shown.is_empty() && insts.is_empty() && face_blocks.is_empty() && edge_remove.is_empty(), &edge_add) {
+        Some(g) => g,
+        None => ghost_edges(now),
+    };
+    let ghosts_changed = ghosts != lay.ghosts;
+    lay.ghosts = ghosts;
     let faces: Vec<FaceRow> = face_add.iter().filter_map(|id| now.faces.get(id).map(|f| face_row(now, *id, f, glam::DMat4::IDENTITY, false))).collect();
     let edges: Vec<EdgeRow> = edge_add.iter().filter_map(|id| now.edges.get(id).map(|e| edge_row(now, *id, e, glam::DMat4::IDENTITY))).collect();
     let root_open = Editing::Component(None);
-    let mut scene = rest_of_scene(now, root_open, &root_open.open(now), now, &[], &fig_tris, &figs, &[], None);
+    let pictures: Vec<Value> = lay.textures.iter().map(|t| json!(t)).collect();
+    let mut scene = rest_of_scene(now, root_open, &root_open.open(now), now, &pictures, &fig_tris, &figs, &[], None);
     scene["delta"] = json!({"tris": tri_ops, "edges": edge_ops, "soft": soft_ops, "removeFaces": face_remove, "removeEdges": edge_remove});
-    let arrays = vec![
+    let mut arrays = vec![
         ("positions", Arr::F32(tris.positions, 1e-5)),
         ("colors", Arr::F32(tris.colors, 1e-3)),
         ("backColors", Arr::F32(tris.back_colors, 1e-3)),
@@ -1344,6 +1458,22 @@ pub fn delta(cache: &SceneCache, now: &Model) -> Option<(Value, Bulk, Layout)> {
         ("edgeIds", Arr::U32(segs.edge_ids)),
         ("softEdges", Arr::F32(segs.soft_edges, 0.0)),
     ];
+    // the materials are the ones the page has (checked above), and their pictures can be megabytes
+    if let Some(s) = scene.as_object_mut() {
+        s.remove("materials");
+    }
+    if lay.uvs {
+        arrays.push(("uvs", Arr::F32(tris.uvs, 1e-4)));
+    }
+    if lay.tri_uv {
+        arrays.push(("triUv", Arr::U8(tris.tri_uv)));
+    }
+    if lay.solid {
+        arrays.push(("solid", Arr::F32(tris.solid, 1e-2)));
+    }
+    if ghosts_changed {
+        arrays.push(("ghostEdges", Arr::F32(lay.ghosts.clone(), 1e-5)));
+    }
     Some((scene, Bulk { arrays, faces, edges, layout: None, instanced: Vec::new() }, lay))
 }
 
@@ -1408,6 +1538,21 @@ mod instancing_tests {
         (pos, own, edges, eown, soft)
     }
 
+    fn assert_same_drawing(flat: &Bulk, inst: &Bulk) {
+        let (mut pos, mut own, mut edges, mut eown, soft) = expand(inst);
+        pos.extend_from_slice(f32s(inst, "positions"));
+        own.extend_from_slice(u32s(inst, "triFace"));
+        edges.extend_from_slice(f32s(inst, "edges"));
+        eown.extend_from_slice(u32s(inst, "edgeIds"));
+        same(&by_owner::<9>(&pos, &own), &by_owner::<9>(f32s(flat, "positions"), u32s(flat, "triFace")));
+        same(&by_owner::<6>(&edges, &eown), &by_owner::<6>(f32s(flat, "edges"), u32s(flat, "edgeIds")));
+        assert_eq!(soft.len() + f32s(inst, "softEdges").len(), f32s(flat, "softEdges").len());
+        // the model's own faces and edges (what is picked and measured) are the same either way
+        assert_eq!(flat.faces.len(), inst.faces.len());
+        assert_eq!(flat.edges.len(), inst.edges.len());
+        assert_eq!(f32s(inst, "ghostEdges"), f32s(flat, "ghostEdges"));
+    }
+
     #[test]
     fn instanced_scene_expands_to_the_flat_scenes_triangles_and_lines() {
         let model = crate::bigfix::site(3, 300);
@@ -1419,17 +1564,7 @@ mod instancing_tests {
         assert_eq!(scene["instanced"][0]["count"], 300);
         // only the ground is left in the flat lists
         assert_eq!(u32s(&inst, "triFace").len(), 2);
-        let (mut pos, mut own, mut edges, mut eown, soft) = expand(&inst);
-        pos.extend_from_slice(f32s(&inst, "positions"));
-        own.extend_from_slice(u32s(&inst, "triFace"));
-        edges.extend_from_slice(f32s(&inst, "edges"));
-        eown.extend_from_slice(u32s(&inst, "edgeIds"));
-        same(&by_owner::<9>(&pos, &own), &by_owner::<9>(f32s(&flat, "positions"), u32s(&flat, "triFace")));
-        same(&by_owner::<6>(&edges, &eown), &by_owner::<6>(f32s(&flat, "edges"), u32s(&flat, "edgeIds")));
-        assert_eq!(soft.len() + f32s(&inst, "softEdges").len(), f32s(&flat, "softEdges").len());
-        // the model's own faces and edges (what is picked and measured) are the same either way
-        assert_eq!(flat.faces.len(), inst.faces.len());
-        assert_eq!(flat.edges.len(), inst.edges.len());
+        assert_same_drawing(&flat, &inst);
         // much less is sent
         assert!(inst.instanced[0].tris.tri_face.len() > 50);
         assert!(f32s(&inst, "positions").len() * 20 < f32s(&flat, "positions").len());
@@ -1455,12 +1590,50 @@ mod instancing_tests {
         pos.extend_from_slice(f32s(&b, "positions"));
         own.extend_from_slice(u32s(&b, "triFace"));
         same(&by_owner::<9>(&pos, &own), &by_owner::<9>(f32s(&flat, "positions"), u32s(&flat, "triFace")));
-        m.instances.get_mut(&ids[2]).unwrap().hidden = true;
-        assert!(build_parts_with(&m, None, true).1.instanced.is_empty(), "anything hidden: the flat scene");
         // a component open for editing is drawn in place
         let m = crate::bigfix::site(3, 300);
         let def = *m.definitions.keys().next().unwrap();
         assert!(build_parts_with(&m, Some(def), true).1.instanced.is_empty());
+    }
+
+    #[test]
+    fn hiding_geometry_keeps_visible_copies_instanced() {
+        let mut m = crate::bigfix::site(3, 300);
+        // Hiding the ground must not flatten the trees, in a model whose edits can't be sent on their own (here for a marked
+        // seam). In one whose edits can, they stay in the lists, so an edit doesn't send everything again (#978).
+        m.faces.values_mut().next().unwrap().hidden = true;
+        assert!(build_parts_with(&m, None, true).1.layout.is_some());
+        m.edges.values_mut().last().unwrap().seam = true;
+        m.edges.values_mut().next().unwrap().hidden = true;
+        let (_, inst) = build_parts_with(&m, None, true);
+        assert_eq!(inst.instanced[0].ids.len(), 300);
+        assert!(!f32s(&inst, "ghostEdges").is_empty());
+        assert_same_drawing(&build_parts_with(&m, None, false).1, &inst);
+
+        // Hidden copies have ghost lines, but no selectable triangles or edges.
+        let ids: Vec<_> = m.instances.keys().copied().collect();
+        m.instances.get_mut(&ids[0]).unwrap().hidden = true;
+        let group = m.begin_group("Hidden trees".into());
+        m.active_group = None;
+        m.groups.get_mut(&group).unwrap().hidden = true;
+        m.instances.get_mut(&ids[1]).unwrap().parent = Some(group);
+        let (_, inst) = build_parts_with(&m, None, true);
+        assert_eq!(inst.instanced[0].ids.len(), 298);
+        for id in &ids[..2] {
+            assert!(!inst.instanced[0].ids.contains(id));
+            assert!(!u32s(&inst, "triFace").contains(id));
+            assert!(!u32s(&inst, "edgeIds").contains(id));
+        }
+        assert_same_drawing(&build_parts_with(&m, None, false).1, &inst);
+        assert!(inst.layout.is_none());
+
+        // Only visible copies count toward the instancing threshold.
+        for id in &ids[2..40] {
+            m.instances.get_mut(id).unwrap().hidden = true;
+        }
+        assert!(plan_instancing(&m).is_none());
+        m.unhide_all();
+        assert_eq!(plan_instancing(&m).unwrap().0.len(), 300);
     }
 
     #[test]

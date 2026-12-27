@@ -97,10 +97,10 @@ jobs:
   # and on release tags (release.yml calls this workflow), and when CI is started by hand on any branch. develop and
   # feature PRs get the fast jobs only.
   #
-  # The suites are split into three fixed, balanced groups that run in parallel (`run.mjs --shard=i/3`; one runner
-  # took more than 30 minutes). `ui-tests` below is the check the rulesets require: it reports the three together.
+  # The suites are split into four fixed, balanced groups that run in parallel (`run.mjs --shard=i/4`; with three,
+  # one took 38 of its 40 minutes). `ui-tests` below is the check the rulesets require: it reports the four together.
   ui-suites:
-    name: ui-suites (${{ matrix.shard }}/3)
+    name: ui-suites (${{ matrix.shard }}/4)
     if: >-
       !inputs.already_green && (github.event_name == 'workflow_dispatch' ||
       github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main' ||
@@ -111,7 +111,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     permissions:
       contents: read
     env:
@@ -152,7 +152,7 @@ jobs:
           # the runner has 16 GB. A suite normally peaks near 2.5 GB with traces on; simplify (18k triangles) peaks at 3.5 to 4.3 GB
           # and the visual suite a little over 3 GB. run.mjs prints the peak of every suite, by process kind, at the end of the log.
           SKETCHCRAFT_RSS_MB: 6144
-        run: node tools/ui-tests/run.mjs --shard=${{ matrix.shard }}/3
+        run: node tools/ui-tests/run.mjs --shard=${{ matrix.shard }}/4
       # what the visual suite saw, when this platform has no reference pictures yet (tools/ui-tests/visual.mjs)
       - name: Keep the visual candidates
         if: always()
@@ -173,7 +173,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The one check the rulesets require for the browser suites: green only when all three groups are
+  # The one check the rulesets require for the browser suites: green only when all four groups are
   ui-tests:
     needs: ui-suites
     if: >-
@@ -183,7 +183,7 @@ jobs:
     runs-on: ubuntu-22.04
     permissions: {}
     steps:
-      - name: All three groups of browser suites passed
+      - name: All four groups of browser suites passed
         env:
           RESULT: ${{ needs.ui-suites.result }}
         run: |

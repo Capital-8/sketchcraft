@@ -129,7 +129,8 @@ A SketchUp LayOut `.layout` file opens as a new, unsaved SketchCraft model and t
 page is a sheet showing the page at its own size, with its text and dimensions as editable items on the paper. The page's
 linework is an editable group, LayOut layers are tags, and text and dimensions remain editable annotations. Linear
 dimensions keep the measurement shown on the LayOut sheet (including its drawing scale). Pictures become textured faces.
-Unsupported LayOut entities are counted in the import message instead of being silently dropped.
+**SketchUp model views are not read yet**: a page that shows your model through a LayOut viewport comes in without that
+picture, so open the `.skp` itself for the model. What was left out is counted in the import message.
 
 ### The DWG and IFC helpers
 
@@ -146,7 +147,12 @@ the walls go up, with openings where the windows are.
 
 ## Live link: keep a renderer's copy up to date
 
-**File › Live link…** (desktop app) keeps an exported copy of your model up to date while you work, for a renderer that
+**RenderCraft** is the easiest: choose **File › Live link…**, leave **RenderCraft** picked and click **Turn on**. Its window
+opens with your model (SketchCraft offers to get it if it isn't there), and takes in each change a moment after you make
+it. There is no file to choose, and the lights and films you made there stay. Close its window, open another model or save
+under a new name, and the link turns off.
+
+For other renderers, **File › Live link…** (desktop app) keeps an exported copy of your model up to date while you work, for a renderer that
 can reload a file: D5 Render, Twinmotion, Lumion, Blender. These renderers have no open live protocol for other
 programs to talk to, so SketchCraft does the part it can: a moment after you stop changing the model it exports the
 whole model again to the same file. Writing is all-or-nothing (a temporary file, then a rename), so the renderer never

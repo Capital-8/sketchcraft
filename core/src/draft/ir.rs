@@ -65,14 +65,16 @@ pub struct Pens {
     /// the model's world faces, edges and triangles, worked out once for every drawing that shares these pens (a
     /// sheet set, a page, the kept drawings between changes); None: each drawing works them out
     pub world: Option<std::sync::Arc<super::cache::World>>,
+    /// what the pictures of LayOut pages may hold, for every drawing that shares these pens
+    pub art: std::sync::Arc<super::project::ArtPool>,
 }
 
 impl Pens {
     pub fn new(blueprint: bool) -> Self {
         if blueprint {
-            Pens { ink: BP_INK, paper: BP_PAPER, cut_fill: BP_CUT, hair: 0.13, thin: 0.18, medium: 0.25, heavy: 0.35, border: 0.5, blueprint, hatches: None, world: None }
+            Pens { ink: BP_INK, paper: BP_PAPER, cut_fill: BP_CUT, hair: 0.13, thin: 0.18, medium: 0.25, heavy: 0.35, border: 0.5, blueprint, hatches: None, world: None, art: Default::default() }
         } else {
-            Pens { ink: BLACK, paper: WHITE, cut_fill: [41, 43, 51], hair: 0.13, thin: 0.18, medium: 0.25, heavy: 0.35, border: 0.5, blueprint, hatches: None, world: None }
+            Pens { ink: BLACK, paper: WHITE, cut_fill: [41, 43, 51], hair: 0.13, thin: 0.18, medium: 0.25, heavy: 0.35, border: 0.5, blueprint, hatches: None, world: None, art: Default::default() }
         }
     }
     /// `m.world_faces()`, shared when these pens carry the world
@@ -254,6 +256,28 @@ pub struct ImagePrim {
 }
 
 impl ImagePrim {
+    /// The picture as a PNG, see-through where it is.
+    pub fn png(&self) -> Option<Vec<u8>> {
+        use image::ImageEncoder as _;
+        let (w, h) = self.rgb.dimensions();
+        let mut png = Vec::new();
+        let enc = image::codecs::png::PngEncoder::new(&mut png);
+        match self.alpha.as_ref().filter(|a| a.len() == w as usize * h as usize) {
+            Some(alpha) => {
+                let rgba: Vec<u8> = self.rgb.as_raw().chunks_exact(3).zip(alpha.iter()).flat_map(|(c, a)| [c[0], c[1], c[2], *a]).collect();
+                enc.write_image(&rgba, w, h, image::ExtendedColorType::Rgba8)
+            }
+            None => enc.write_image(self.rgb.as_raw(), w, h, image::ExtendedColorType::Rgb8),
+        }
+        .ok()?;
+        Some(png)
+    }
+
+    /// Which pixels these are, for as long as the picture is held: the same for two that share them.
+    pub fn pixels(&self) -> (usize, usize) {
+        (Arc::as_ptr(&self.rgb) as usize, self.alpha.as_ref().map_or(0, |a| Arc::as_ptr(a) as usize))
+    }
+
     /// An opaque picture of pixels.
     pub fn new(rgb: image::RgbImage, rect: [f64; 4]) -> Self {
         ImagePrim { rgb: Arc::new(rgb), rect, jpeg: None, alpha: None }
@@ -587,6 +611,8 @@ pub struct Doc {
     /// the language of the text, as a BCP 47 tag ("" means English)
     pub lang: String,
     pub pages: Vec<Page>,
+    /// how many pictures of LayOut pages were past what one set may read (`project::ArtPool`): left out, or coarser
+    pub pictures_short: usize,
 }
 
 /// Where the drawing code puts primitives: millimeters, y down, with a few drawing

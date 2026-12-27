@@ -47,6 +47,15 @@ function encoded(scene: Record<string, unknown>): ArrayBuffer {
 }
 
 describe("a scene that draws the same as the one before", () => {
+  it("updates saved cameras without losing the drawing or clearing views on the next context change", () => {
+    const first = { srev: 1, views: [], positions: f(1, 2, 3) } as unknown as Scene;
+    const saved = decodeScene(encoded({ srev: 2, same: true, base: 1, views: [{ name: "Garden" }] }), first);
+    expect(saved.positions).toBe(first.positions);
+    expect(saved.views[0].name).toBe("Garden");
+    const next = decodeScene(encoded({ srev: 3, same: true, base: 2 }), saved);
+    expect(next.views).toBe(saved.views);
+    expect(decodeScene(encoded({ srev: 4, same: true, base: 3, views: [] }), next).views).toEqual([]);
+  });
   it("doesn't leave its mark on the next one, which draws something else", () => {
     const empty = { positions: f(), colors: f(), backColors: f(), pbr: f(), triFace: new Uint32Array(), triTex: new Int32Array(), edges: f(), edgeIds: new Uint32Array(), softEdges: f() };
     const first = { srev: 5, faces: [], edgeList: [], groups: [], ...empty } as unknown as Scene;
@@ -57,5 +66,25 @@ describe("a scene that draws the same as the one before", () => {
     expect(next.srev).toBe(7);
     expect(next.same).toBeUndefined();
     expect(next.sameBase).toBeUndefined();
+  });
+});
+
+describe("a delta of a scene with pictures and hidden things (#978)", () => {
+  const lists = { positions: f(), colors: f(), backColors: f(), pbr: f(), triFace: new Uint32Array(), triTex: new Int32Array(), edges: f(), edgeIds: new Uint32Array(), softEdges: f() };
+  const none = Object.fromEntries(Object.keys(lists).map((k) => [k, []]));
+  const held = { srev: 1, faces: [], edgeList: [], groups: [], ...lists, positions: f(...Array(18).keys()), colors: f(...Array(6).keys()), backColors: f(...Array(6).keys()), pbr: f(0, 1, 2, 3), triFace: new Uint32Array([4, 5]), triTex: new Int32Array([0, -1]), uvs: f(...Array(12).keys()), triUv: new Uint8Array([0, 1]), solid: f(0.5, 1), materials: [{ name: "Brick" }], ghostEdges: f(1, 2, 3, 4, 5, 6) } as unknown as Scene;
+  it("moves the texture coordinates with their triangles, and keeps the hidden lines it is not sent", () => {
+    const next = decodeScene(encoded({ srev: 2, delta: { base: 1, tris: [[0, 1, 0]], edges: [], soft: [], removeFaces: [], removeEdges: [] }, ...none, uvs: [], triUv: [], solid: [] }), held);
+    expect([...next.triFace]).toEqual([5]);
+    expect([...next.uvs]).toEqual([6, 7, 8, 9, 10, 11]);
+    expect([...next.triUv!]).toEqual([1]);
+    expect([...next.solid!]).toEqual([1]);
+    expect(next.ghostEdges).toBe(held.ghostEdges);
+    expect(next.materials).toBe(held.materials);
+  });
+  it("takes the hidden lines when they changed", () => {
+    const next = decodeScene(encoded({ srev: 2, delta: { base: 1, tris: [], edges: [], soft: [], removeFaces: [], removeEdges: [] }, ...none, ghostEdges: [] }), held);
+    expect(next.ghostEdges).toHaveLength(0);
+    expect([...next.uvs]).toEqual([...held.uvs]);
   });
 });

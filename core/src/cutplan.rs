@@ -1453,7 +1453,7 @@ impl Plan {
 
     /// The diagrams as a PDF.
     pub fn diagrams_pdf(&self, paper: Option<&str>) -> Result<Vec<u8>> {
-        pdf::write(&Doc { title: "Cutting diagrams".into(), lang: String::new(), pages: self.diagram_pages(paper)? })
+        pdf::write(&Doc { title: "Cutting diagrams".into(), lang: String::new(), pages: self.diagram_pages(paper)?, pictures_short: 0 })
     }
 
     /// The diagrams as one SVG: the pages one under another.
@@ -1523,7 +1523,7 @@ impl Plan {
             }
             pages.push(p);
         }
-        pdf::write(&Doc { title: "Part labels".into(), lang: String::new(), pages })
+        pdf::write(&Doc { title: "Part labels".into(), lang: String::new(), pages, pictures_short: 0 })
     }
 }
 

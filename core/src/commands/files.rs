@@ -4,7 +4,7 @@
 use super::*;
 
 fn layout_result(r: crate::sketchup_layout::LayoutResult, group: Option<Id>) -> Value {
-    json!({"group": group, "pages": r.pages, "page_names": r.page_names, "layers": r.layers, "faces": r.faces, "edges": r.edges, "labels": r.labels, "dimensions": r.dimensions, "images": r.images, "fills": r.fills, "skipped": r.skipped, "units": r.units, "focus": [r.focus[0].to_array(), r.focus[1].to_array()]})
+    json!({"group": group, "pages": r.pages, "page_names": r.page_names, "layers": r.layers, "faces": r.faces, "edges": r.edges, "labels": r.labels, "dimensions": r.dimensions, "images": r.images, "fills": r.fills, "skipped": r.skipped, "unsupported": r.unsupported, "units": r.units, "focus": [r.focus[0].to_array(), r.focus[1].to_array()]})
 }
 
 impl Engine {
@@ -300,7 +300,11 @@ impl Engine {
                 let p = path.as_deref().map(std::path::Path::new);
                 let label = name.or_else(|| p.and_then(|p| p.file_stem()).map(|s| tidy_name(&s.to_string_lossy()))).unwrap_or_else(|| "Imported".into());
                 let r = crate::import::import_obj(m, &text, p.and_then(|p| p.parent()), &label, up.eq_ignore_ascii_case("y"), scale, v3(at))?;
-                json!({"instance": r.instance, "component": r.component, "groups": r.groups, "faces": r.faces, "skipped": r.skipped})
+                let mut v = json!({"instance": r.instance, "component": r.component, "groups": r.groups, "faces": r.faces, "skipped": r.skipped});
+                if !r.material_files_left_out.is_empty() {
+                    v["material_files_left_out"] = json!(r.material_files_left_out);
+                }
+                v
             }
             Command::ImportStl { path, data, units, merge_coplanar, at, name } => {
                 let bytes = mesh_file_bytes("import_stl", "STL", data, &path)?;
@@ -532,7 +536,10 @@ fn save_checked(path: &std::path::Path, bytes: &[u8], want: Expect) -> Result<Op
         expected
     })?;
     match written {
-        Written::Done(s) => Ok(crate::safety::written_version(s, bytes)),
+        Written::Done(s) => {
+            crate::safety::sweep_unfinished_saves(path);
+            Ok(crate::safety::written_version(s, bytes))
+        }
         Written::Refused => Err(late.unwrap_or_else(|| anyhow::anyhow!("{} was not saved", path.display()))),
     }
 }

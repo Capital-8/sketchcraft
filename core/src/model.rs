@@ -451,8 +451,35 @@ pub const MAX_TAG_NAME: usize = 200;
 /// on every material in the viewport.
 pub const MAX_ACTIVE_SECTIONS: usize = 12;
 
+/// The most section planes a model opened from a file keeps. A SketchUp import makes at most 400.
+pub const MAX_SAVED_SECTIONS: usize = 2_000;
+
 fn yes() -> bool {
     true
+}
+
+/// Total front-side flux shared by the surfaces painted with one material.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "LampInput")]
+pub struct Lamp {
+    pub lumens: f32,
+    pub kelvin: u16,
+}
+
+#[derive(Deserialize)]
+struct LampInput {
+    lumens: f32,
+    kelvin: u16,
+}
+
+impl TryFrom<LampInput> for Lamp {
+    type Error = &'static str;
+    fn try_from(value: LampInput) -> Result<Self, Self::Error> {
+        if !(0.0..=1_000_000.0).contains(&value.lumens) || !(2000..=10000).contains(&value.kelvin) {
+            return Err("use 0–1000000 lumens and 2000–10000 kelvin");
+        }
+        Ok(Self { lumens: value.lumens, kelvin: value.kelvin })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -477,6 +504,9 @@ pub struct Material {
     /// glows (a lamp, a screen): how bright, 0..100
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "unit_range::emission")]
     pub emission: Option<f32>,
+    /// Optional photometric override for the native path tracer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lamp: Option<Lamp>,
     /// pictures that vary the finish across the surface (a free PBR set: roughness, metalness, normal)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maps: Option<PbrMaps>,
@@ -537,7 +567,7 @@ impl PbrMaps {
 impl Default for Material {
     fn default() -> Self {
         // solid unless asked: a derived default would make new materials invisible
-        Material { color: [0.8, 0.8, 0.8], texture: None, opacity: 1.0, roughness: None, metalness: None, glass: None, emission: None, maps: None }
+        Material { color: [0.8, 0.8, 0.8], texture: None, opacity: 1.0, roughness: None, metalness: None, glass: None, emission: None, lamp: None, maps: None }
     }
 }
 
@@ -1736,7 +1766,7 @@ impl Model {
 
     /// The faces of `result` (polygons on `parent`'s plane, from a boolean in the 2D basis of that plane), made of
     /// vertices already there where they land on one of `parent`'s or `near`, else new ones. They take `parent`'s
-    /// material and group; nothing is inserted yet.
+    /// material, picture placement and group; nothing is inserted yet.
     fn pieces_of(&mut self, parent: &Face, result: &geo::MultiPolygon<f64>, near: &[Id], look: &mut Lookup) -> Result<Vec<Face>> {
         let fp = self.pts(&parent.outer);
         let n = geom::newell(&fp);
@@ -1839,7 +1869,7 @@ impl Model {
                 continue;
             }
             for (outer, holes) in self.part_where_touching(outer, holes, u, v) {
-                pieces.push(Face { outer, holes, material: parent.material.clone(), back_material: parent.back_material.clone(), group: parent.group, ..Default::default() });
+                pieces.push(Face { outer, holes, material: parent.material.clone(), back_material: parent.back_material.clone(), group: parent.group, tex: parent.tex.clone(), ..Default::default() });
             }
         }
         Ok(pieces)
@@ -2945,6 +2975,10 @@ impl Model {
     /// keeps each plane that exists once, up to `MAX_ACTIVE_SECTIONS`; axes that are not a frame, a sun that can't be
     /// read and an over-long tag name are dropped (a scene without them leaves the model's own as they are).
     pub fn vet_scene_state(&mut self) {
+        if self.sections.len() > MAX_SAVED_SECTIONS {
+            crate::safety::note_skipped(&format!("{} section planes", self.sections.len() - MAX_SAVED_SECTIONS), "past the most a model keeps, so they were left out");
+            self.sections.truncate(MAX_SAVED_SECTIONS);
+        }
         if !self.active_sections.is_empty() {
             let planes: std::collections::HashSet<Id> = self.sections.iter().map(|s| s.id).collect();
             let mut seen = std::collections::HashSet::new();
@@ -2972,10 +3006,22 @@ impl Model {
             }
         }
         for d in self.definitions.values_mut() {
-            if d.model.active_sections.len() > 0 || !d.model.views.is_empty() {
+            // (only the ones that need it: a component's model is shared until it is changed)
+            if d.model.has_scene_state() {
                 std::sync::Arc::make_mut(&mut d.model).vet_scene_state();
             }
         }
+    }
+
+    /// Is there anything here `vet_scene_state` looks at: in this model, or in a component inside it?
+    fn has_scene_state(&self) -> bool {
+        !self.active_sections.is_empty()
+            || !self.views.is_empty()
+            || self.sections.len() > MAX_SAVED_SECTIONS
+            || self.axes.is_some()
+            || self.sun_when.is_some()
+            || self.active_tag.is_some()
+            || self.definitions.values().any(|d| d.model.has_scene_state())
     }
 
     /// Merge faces `a` and `b` into one when they lie flat together: the same plane, the same side out, the same group
@@ -4664,16 +4710,35 @@ impl Model {
         self.vertices.is_empty() && self.edges.is_empty() && self.faces.is_empty() && self.groups.is_empty() && self.instances.is_empty() && self.definitions.is_empty() && self.clouds.is_empty() && self.annotations.is_empty() && self.guides.is_empty() && self.views.is_empty() && self.materials.is_empty() && self.sheets.is_empty()
     }
 
-    /// A rough size in bytes, for budgeting undo history (not exact; shared
-    /// component geometry isn't counted, since undo steps share it).
+    /// About how many bytes only this copy of the model holds on to, next to the `next` one in the undo history: the
+    /// component geometry and the sky picture that `next` doesn't share with it. After New, or after a component is edited,
+    /// that is all of it, and nothing else in the history counts it (#927).
+    pub fn unshared_bytes(&self, next: &Model) -> usize {
+        use std::sync::Arc;
+        let parts = self.definitions.iter().filter(|(id, d)| next.definitions.get(id).is_none_or(|n| !Arc::ptr_eq(&n.model, &d.model)));
+        let sky = self.hdri.as_ref().filter(|h| next.hdri.as_ref().is_none_or(|n| !Arc::ptr_eq(&n.data, &h.data)));
+        parts.map(|(_, d)| d.model.approx_bytes()).sum::<usize>() + sky.map_or(0, |h| h.data.len())
+    }
+
+    /// The memory the points, edges and faces take. The maps they are in fill a little over half of the room they have when
+    /// ids only grow, as they do in an import.
+    fn geometry_bytes(&self) -> usize {
+        fn map<V>(n: usize) -> usize {
+            n * (std::mem::size_of::<Id>() + std::mem::size_of::<V>()) * 9 / 5
+        }
+        let own: usize = self.faces.values().map(|f| 4 * f.outer.capacity() + f.holes.iter().map(|h| 24 + 4 * h.capacity()).sum::<usize>() + f.material.as_ref().map_or(0, String::capacity) + f.back_material.as_ref().map_or(0, String::capacity) + f.data_bytes()).sum();
+        own + map::<Vertex>(self.vertices.len()) + map::<Edge>(self.edges.len()) + map::<Face>(self.faces.len())
+    }
+
+    /// A rough size in bytes, for budgeting undo history (not exact; shared component geometry isn't counted, since undo
+    /// steps share it: `unshared_bytes` counts what one alone still holds).
     pub fn approx_bytes(&self) -> usize {
         // a picture counts for the room its text really takes (a string read from a file or a command has spare room at the end)
         let tex: usize = self.materials.values().map(|m| 64 + m.texture.as_ref().map_or(0, |t| t.data.capacity())).sum();
-        let faces: usize = self.faces.values().map(|f| 96 + 4 * (f.outer.len() + f.holes.iter().map(Vec::len).sum::<usize>()) + f.data_bytes()).sum();
         // scenes: the photo, and the lists of what each hides or shows (copied into every undo step)
         let photos: usize = self.views.iter().map(|v| 160 + v.photo.as_ref().map_or(0, String::len) + 8 * (v.hidden.as_ref().map_or(0, Vec::len) + v.only.as_ref().map_or(0, Vec::len))).sum();
         let clouds: usize = self.clouds.values().map(|c| 64 + 4 * c.points.len() + c.colors.len()).sum();
-        self.text_bytes() + clouds + self.vertices.len() * 64 + self.edges.len() * 72 + faces + self.groups.len() * 96 + self.instances.len() * 200 + self.definitions.len() * 128 + tex + photos + self.annotations.len() * 120 + self.guides.len() * 80 + self.sheets.len() * 160 + self.sheet_items.len() * 160
+        self.text_bytes() + clouds + self.geometry_bytes() + self.groups.len() * 96 + self.instances.len() * 200 + self.definitions.len() * 128 + tex + photos + self.annotations.len() * 120 + self.guides.len() * 80 + self.sheets.len() * 160 + self.sheet_items.len() * 160
     }
 }
 

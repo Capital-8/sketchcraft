@@ -229,6 +229,7 @@ impl Canvas {
             return;
         }
         let a = alpha.clamp(0.0, 1.0) as f32;
+        let see = im.alpha.as_ref().filter(|s| s.len() == iw as usize * ih as usize);
         for py in r[1].floor().max(0.0) as u32..(r[3].ceil() as u32).min(self.img.height()) {
             for px in r[0].floor().max(0.0) as u32..(r[2].ceil() as u32).min(self.img.width()) {
                 let u = ((px as f64 + 0.5) / self.k - x) / w;
@@ -236,8 +237,9 @@ impl Canvas {
                 if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
                     continue;
                 }
-                let s = im.rgb.get_pixel(((u * iw as f64) as u32).min(iw - 1), ((v * ih as f64) as u32).min(ih - 1)).0;
-                blend(self.img.get_pixel_mut(px, py), s, a);
+                let (sx, sy) = (((u * iw as f64) as u32).min(iw - 1), ((v * ih as f64) as u32).min(ih - 1));
+                let a = a * see.map_or(1.0, |s| s[sy as usize * iw as usize + sx as usize] as f32 / 255.0);
+                blend(self.img.get_pixel_mut(px, py), im.rgb.get_pixel(sx, sy).0, a);
             }
         }
     }
