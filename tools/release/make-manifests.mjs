@@ -27,6 +27,7 @@ try {
   const mac = entry(upd.macos);
   const platforms = {
     "darwin-aarch64": mac, "darwin-x86_64": mac, "windows-x86_64": entry(upd.windows),
+    "windows-aarch64": entry(upd["windows-arm64"]),
     "linux-x86_64": entry(upd.linux), "linux-aarch64": entry(upd["linux-arm64"]),
   };
   const own = JSON.stringify({ version: v, notes: `SketchCraft ${v}`, pub_date: new Date().toISOString(), platforms }, null, 2);

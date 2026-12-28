@@ -19,7 +19,8 @@ watermark, nothing locked behind an upgrade. Mac, Windows and Linux.
 | Your computer | Download |
 | --- | --- |
 | **Mac** (Apple silicon or Intel) | `SketchCraft_…_universal.dmg`, then drag SketchCraft to Applications |
-| **Windows 10 or 11** | `SketchCraft_…_x64-setup.exe`, or the **portable ZIP** if you'd rather not install |
+| **Windows 10 or 11 (x64)** | `SketchCraft_…_x64-setup.exe` or `SketchCraft_…_x64_portable.zip` |
+| **Windows 11 (ARM64)** | `SketchCraft_…_arm64-setup.exe` or `SketchCraft_…_arm64_portable.zip` |
 | **Linux** (x64 or arm64) | `.AppImage` (any distro), `.deb` or `.rpm`: `amd64` / `x86_64` for most PCs, `aarch64` / `arm64` for ARM machines like a Raspberry Pi 5 |
 
 The first time you open it, your computer may ask whether you trust it,

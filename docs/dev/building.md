@@ -14,6 +14,24 @@ cargo build --release -p sketchcraft-core      # the engine and CLI: target/rele
 cd app && npm ci && npm run tauri build         # the desktop app and its installers
 ```
 
+### Windows ARM64
+
+In Visual Studio Installer, add the ARM64 C++ build tools and a Windows SDK.
+Use PowerShell at the repository root to build an NSIS installer for testing.
+
+```powershell
+rustup target add aarch64-pc-windows-msvc
+cd app
+npm ci --ignore-scripts
+$testConfig = Join-Path $env:TEMP 'sketchcraft-test.json'
+Set-Content $testConfig '{"bundle":{"createUpdaterArtifacts":false}}'
+npm run tauri build -- --target aarch64-pc-windows-msvc --bundles nsis --config $testConfig -- --locked
+```
+
+Find the installer under `target/aarch64-pc-windows-msvc/release/bundle/nsis/`.
+Test on Windows 11 ARM64 by launching SketchCraft, drawing and extruding a rectangle,
+then saving and reopening the model.
+
 ## Develop the app in a browser
 
 The quickest loop: the engine as a local bridge, the interface from Vite.
@@ -95,6 +113,6 @@ Unreleased notes under the new version, then tag:
 git tag -a v0.3.6 -m "SketchCraft 0.3.6" && git push origin v0.3.6
 ```
 
-The Release workflow builds every installer, the portable Windows ZIP and the
-CLI into a draft release, with signed update files (`latest.json`). Publish the
+The Release workflow builds the installers, portable Windows ZIPs and CLI
+archives into a draft release, with signed update files (`latest.json`). Publish the
 draft and installed copies offer the update. Signing: [SIGNING.md](../SIGNING.md).

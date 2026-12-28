@@ -1,7 +1,7 @@
 // Release gate for the `publish` job (CASHOUT-001). Run before anything is signed:
 //   node tools/release/check-bundles.mjs <bundles-dir> <product> <version>
 // <bundles-dir> holds one folder per platform build, downloaded separately:
-//   macos/  windows/  linux/  linux-arm64/
+//   macos/  windows/  windows-arm64/  linux/  linux-arm64/
 // Each folder may contain ONLY that platform's expected file names (nothing else, no folders, no
 // links, no duplicates), and each file must be the right kind of file by its first bytes. So one
 // platform's build can never supply another platform's update package; Linux programs must also be built
@@ -31,6 +31,10 @@ const PLATFORMS = {
   windows: [
     { key: "update", re: new RegExp(`^${P}_${V}_x64-setup\\.exe$`), kind: "pe", magic: starts("4d5a") },
     { key: "msi", re: new RegExp(`^${P}_${V}_x64_en-US\\.msi$`), kind: "msi", magic: starts("d0cf11e0a1b11ae1") },
+  ],
+  "windows-arm64": [
+    // The NSIS launcher runs under x86 emulation. The build job checks the ARM64 app inside it.
+    { key: "update", re: new RegExp(`^${P}_${V}_arm64-setup\\.exe$`), kind: "pe", magic: starts("4d5a") },
   ],
   linux: [
     { key: "update", re: new RegExp(`^${P}_${V}_amd64\\.AppImage$`), kind: "elf", magic: elf(0x3e) },
