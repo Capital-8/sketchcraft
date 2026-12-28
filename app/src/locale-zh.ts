@@ -266,6 +266,8 @@ export default {
   "about.changelog": "更新日志",
   "about.thanks": "感谢",
   "about.thanksNote": "感谢每一位为 SketchCraft 编写代码的人：",
+  "about.helpers": "反馈与建议",
+  "about.helpersNote": "感谢每一位反馈问题或提出建议的人：",
   "about.supporters": "赞助者",
   "about.supportersNote": "捐助支付代码签名费用的赞助者：",
   "about.privateSponsor": "匿名赞助者",

@@ -266,6 +266,8 @@ export default {
   "about.changelog": "変更履歴",
   "about.thanks": "ありがとうございます",
   "about.thanksNote": "SketchCraft のコードを書いてくださったみなさんへ:",
+  "about.helpers": "報告とアイデア",
+  "about.helpersNote": "問題の報告や提案をしてくださったみなさんへ:",
   "about.supporters": "サポーター",
   "about.supportersNote": "コード署名の費用を支援してくださるスポンサー：",
   "about.privateSponsor": "匿名のサポーター",

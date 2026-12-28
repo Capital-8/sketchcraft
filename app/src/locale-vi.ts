@@ -266,6 +266,8 @@ export default {
   "about.changelog": "Nhật ký thay đổi",
   "about.thanks": "Cảm ơn",
   "about.thanksNote": "Gửi tới tất cả những ai đã viết mã cho SketchCraft:",
+  "about.helpers": "Báo lỗi và ý tưởng",
+  "about.helpersNote": "Gửi tới tất cả những ai đã báo lỗi hoặc đề xuất ý tưởng:",
   "about.supporters": "Nhà tài trợ",
   "about.supportersNote": "Các nhà tài trợ có đóng góp chi trả cho việc ký mã:",
   "about.privateSponsor": "Nhà tài trợ ẩn danh",
