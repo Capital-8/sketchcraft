@@ -209,12 +209,11 @@ impl Engine {
                 let r = crate::fbx_export::write_fbx(&self.model, &path, binary.unwrap_or(true))?;
                 json!({"path": path, "meshes": r.meshes, "triangles": r.triangles, "binary": binary.unwrap_or(true)})
             }
-            Command::ExportStl { path, scale } => json!({"path": path, "triangles": export::write_stl(&self.model, &path, scale)?}),
-            Command::Export3mf { path, units } => {
-                let w = crate::threemf::write_3mf(&self.model, &path, units.as_deref().unwrap_or("millimeter"))?;
+            Command::ExportStl { path, scale, only } => json!({"path": path, "triangles": export::write_stl_only(&self.model, &path, scale, &only)?}),
+            Command::Export3mf { path, units, only } => {
+                let w = crate::threemf::write_3mf_only(&self.model, &path, units.as_deref().unwrap_or("millimeter"), &only)?;
                 // a model that is not solid slices badly: say so here, the print check says where
-                let solid = self.model.everything_is_solid();
-                json!({"path": path, "objects": w.objects, "triangles": w.triangles, "vertices": w.vertices, "unit": w.unit, "solid": solid})
+                json!({"path": path, "objects": w.objects, "triangles": w.triangles, "vertices": w.vertices, "unit": w.unit, "solid": w.solid})
             }
             Command::ImportDxf { path, text, units, at, name } => {
                 let text = match (text, &path) {

@@ -521,9 +521,13 @@ fn boolean_local(a: Vec<Poly>, b: Vec<Poly>, op: Op, stop_at: Option<crate::cloc
 
 /// `boolean` as a call on `m` makes it: with the call's time limit, and the smaller piece budget an agent or a plugin has.
 pub(crate) fn boolean_for(m: &Model, a: Vec<Poly>, b: Vec<Poly>, op: Op) -> Result<Vec<Poly>> {
+    boolean_sized(m, a, b, op, m.effective_deadline().is_none())
+}
+
+/// The same with the piece budget told: `roomy`, a person's own call, even when it has a time limit.
+pub(crate) fn boolean_sized(m: &Model, a: Vec<Poly>, b: Vec<Poly>, op: Op, roomy: bool) -> Result<Vec<Poly>> {
     m.check_deadline()?;
-    let stop = m.effective_deadline();
-    boolean_within(a, b, op, stop, if stop.is_some() { MAX_PIECES_UNTRUSTED } else { MAX_PIECES })
+    boolean_within(a, b, op, m.effective_deadline(), if roomy { MAX_PIECES } else { MAX_PIECES_UNTRUSTED })
 }
 
 // ----- solids in the model ---------------------------------------------------
@@ -555,7 +559,14 @@ pub(crate) fn solid_polys_of(m: &mut Model, id: Id, faces: &[&crate::components:
         bail!("{id} has no faces");
     }
     let mut face_shells: Vec<usize> = if require_outward { (0..faces.len()).collect() } else { Vec::new() };
-    let (open, inconsistent) = inspect_edges(faces.iter().map(|f| (&f.outer, &f.holes)), &mut face_shells);
+    let (mut open, mut inconsistent) = inspect_edges(faces.iter().map(|f| (&f.outer, &f.holes)), &mut face_shells, COARSE);
+    if !open.is_empty() {
+        let mut shells: Vec<usize> = (0..face_shells.len()).collect();
+        let (gaps, turned) = inspect_edges(faces.iter().map(|f| (&f.outer, &f.holes)), &mut shells, FINE);
+        if gaps.is_empty() {
+            (open, inconsistent, face_shells) = (gaps, turned, shells);
+        }
+    }
     if !open.is_empty() {
         let at = open[0];
         bail!(
@@ -658,8 +669,13 @@ pub fn name_of(m: &Model, id: Id) -> String {
     m.groups.get(&id).map(|g| g.name.clone()).or_else(|| m.instances.get(&id).map(|i| i.name.clone())).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("#{id}"))
 }
 
-fn key(p: DVec3) -> (i64, i64, i64) {
-    ((p.x * 1e5).round() as i64, (p.y * 1e5).round() as i64, (p.z * 1e5).round() as i64)
+/// Corners are matched to a hundredth of a millimetre, and on a small part, where that takes points for one that are
+/// not, to a ten-thousandth.
+const COARSE: f64 = 1e5;
+const FINE: f64 = 1e7;
+
+fn key_on(p: DVec3, grid: f64) -> (i64, i64, i64) {
+    ((p.x * grid).round() as i64, (p.y * grid).round() as i64, (p.z * grid).round() as i64)
 }
 
 /// Edges without exactly two uses and the first shared edge with the same
@@ -667,7 +683,9 @@ fn key(p: DVec3) -> (i64, i64, i64) {
 fn inspect_edges<'a>(
     faces: impl Iterator<Item = (&'a Vec<DVec3>, &'a Vec<Vec<DVec3>>)>,
     face_shells: &mut [usize],
+    grid: f64,
 ) -> (Vec<DVec3>, Option<DVec3>) {
+    let key = |p: DVec3| key_on(p, grid);
     let mut uses = HashMap::new();
     for (face, (outer, holes)) in faces.enumerate() {
         for l in std::iter::once(outer).chain(holes.iter()) {

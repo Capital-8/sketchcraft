@@ -145,6 +145,53 @@ try {
   await $('share-go').click();
   await $('share-sent').waitFor();
   check('only the selected groups go', (await asked('community_submit')).at(-1).args.ids.length === 2);
+  await page.keyboard.press('Escape');
+
+  // a hole that is not cut yet stays behind, and it says so (#1021)
+  await run({ cmd: 'new' });
+  await run({ cmd: 'shape', shape: 'box', at: [0, 0, 0], width: 1 });
+  await run({ cmd: 'shape', shape: 'cylinder', at: [0, 0, 0.5], width: 0.4, height: 1, hole: true });
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('Escape');
+  await wait(400);
+  await openIt();
+  await $('share-picture').waitFor();
+  check('a hole is not shared, and that is told', /\b6 faces/.test(await $('share-numbers').innerText()) && /not cut yet: 1\./.test(await $('share-numbers').innerText()), await $('share-numbers').innerText());
+  await page.keyboard.press('Escape');
+
+  // too heavy: Simplify opens from here set to land under the limit, and leads back
+  await run({ cmd: 'new' });
+  const n = 160;
+  const at = (i, j) => [(i * 1000) / n, (j * 1000) / n, 100 * Math.sin((9 * i) / n) * Math.cos((7 * j) / n)];
+  const stl = Buffer.alloc(84 + n * n * 2 * 50);
+  stl.writeUInt32LE(n * n * 2, 80);
+  let o = 84;
+  for (let i = 0; i < n; i++)
+    for (let j = 0; j < n; j++)
+      for (const tri of [[at(i, j), at(i + 1, j), at(i, j + 1)], [at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]]) {
+        o += 12;
+        for (const x of tri.flat()) o = stl.writeFloatLE(x, o);
+        o += 2;
+      }
+  const made = await run({ cmd: 'import_stl', data: stl.toString('base64'), merge_coplanar: false, name: 'Wavy' });
+  check('the heavy model came in', made.ok === true, made.error);
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('Escape');
+  await wait(400);
+  await openIt();
+  await $('share-lighten').waitFor({ timeout: 60_000 });
+  check('it says how much is too much', /51200 faces.*20000/.test(await $('share-error').innerText()), await $('share-error').innerText());
+  check('and it can\u2019t be sent', await $('share-go').isDisabled());
+  await shot('4-heavy.png');
+  await $('share-lighten').click();
+  await page.waitForFunction(() => document.querySelector('[data-field="simplify-percent"]')?.value === '37.1', null, { timeout: 60_000 }).catch(() => {});
+  check('Simplify opens set to 19,000 triangles', (await page.locator('[data-field="simplify-percent"]').inputValue()) === '37.1', await page.locator('[data-field="simplify-percent"]').inputValue());
+  await shot('5-lighten.png');
+  await page.locator('[data-action="simplify-apply"]').click({ timeout: 60_000 });
+  await $('share-picture').waitFor({ timeout: 90_000 });
+  const faces = Number((/([\d,]+) faces/.exec(await $('share-numbers').innerText())?.[1] ?? '0').replace(/,/g, ''));
+  check('and leads back to sharing, light enough now', faces > 15_000 && faces <= 20_000 && (await $('share-error').count()) === 0, String(faces));
+  await shot('6-lighter.png');
   check('no errors in the page', problems.length === 0, problems.join('; '));
 } catch (e) {
   await shot('failed.png');

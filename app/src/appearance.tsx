@@ -10,9 +10,10 @@ import { CLASSIC_ICONS } from "./classicicons";
 import { packIcons, packSize, PackError, readIconZip, type IconChoice, type IconPack } from "./iconpacks";
 import { Icons } from "./icons";
 import { iconOk, isDark, readSkin, SKINS, TOKENS, type Skin, type SkinToken } from "./skins";
+import { readUiSize, type UiSize, type UiSizeTarget } from "./uisize";
 import type { Tool } from "./Viewport";
 import { toolTitle } from "./keymapstore";
-import { TOOL_INFO, WORKSPACES, type Layout, type Workspace, type WorkspaceEdits } from "./workspace";
+import { leftTabs, TOOL_INFO, WORKSPACES, type Layout, type Workspace, type WorkspaceEdits } from "./workspace";
 import { useLocale } from "./locale";
 import { Sheet, SheetClose, SheetFoot, useEscapeToClose } from "./sheet";
 
@@ -202,6 +203,8 @@ export function AppearanceDialog({
   onLayout,
   tray,
   onTray,
+  uiSize,
+  onUiSize,
 }: {
   icons: IconSets;
   current: Skin;
@@ -214,6 +217,8 @@ export function AppearanceDialog({
   onLayout: (l: Layout) => void;
   tray: boolean;
   onTray: (on: boolean) => void;
+  uiSize: Record<UiSizeTarget, UiSize>;
+  onUiSize: (target: UiSizeTarget, size: UiSize) => void;
 }) {
   const { t } = useLocale();
   const [mine, setMine] = useState<Skin[]>([]);
@@ -392,6 +397,18 @@ export function AppearanceDialog({
             )}
           </div>
         )}
+        <div className="theme-h" id="appearance-ui-size">{t("appearance.size")}</div>
+        <div className="theme-size" role="group" aria-labelledby="appearance-ui-size">
+          {(["tools", "panels"] as const).map((target) => (
+            <label key={target}>
+              {t(`appearance.size.${target}`)}
+              <select value={uiSize[target]} onChange={(e) => onUiSize(target, readUiSize(e.target.value))}>
+                <option value="standard">{t("appearance.size.standard")}</option>
+                <option value="compact">{t("appearance.size.compact")}</option>
+              </select>
+            </label>
+          ))}
+        </div>
         <div className="theme-h">{t("appearance.icons")} <span className="muted small">{t("appearance.icons.any")}</span></div>
         <IconPicker sets={sets} skin={editing ?? current} onToast={onToast} />
         <div className="skin-icons">
@@ -495,6 +512,7 @@ export function WorkspaceDialog({ ws, onChange, onReset, onClose }: { ws: Worksp
           {ws.id === "layout" && <option value="pages">{tr("appearance.ws.nav.pages")}</option>}
           {ws.id === "arch" && <option value="floors">{tr("appearance.ws.nav.floors")}</option>}
           <option value="outliner">{tr("appearance.ws.nav.outliner")}</option>
+          {leftTabs(ws.id).includes("shapes") && <option value="shapes">{tr("shapes.tab")}</option>}
           {ws.id !== "layout" && <option value="library">{tr("appearance.ws.nav.library")}</option>}
           <option value="views">{tr("appearance.ws.nav.views")}</option>
           <option value="off">{tr("appearance.ws.hidden")}</option>

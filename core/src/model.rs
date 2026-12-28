@@ -262,6 +262,12 @@ pub struct Group {
     /// how the cut plan cuts it: edge banding, grain, or not at all (`cut_part`)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cut: Option<crate::cutplan::PartMarks>,
+    /// a hole (#1021): seen through, left out of exports and renders, and cut out of the solids it is grouped with
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hole: bool,
+    /// the solids and holes it was made of, given back by Ungroup (see `holes`)
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::holes::lenient")]
+    pub kept: Option<crate::holes::Kept>,
 }
 
 /// A model file written before 0.3.6 holds the absolute path of the library file; keep only its name,
@@ -3249,7 +3255,7 @@ impl Model {
                         r
                     });
                     let axes = g.axes.map(|[o, x, y]| [(DVec3::from(o) + by).to_array(), x, y]);
-                    self.groups.insert(new, Group { name: name.unwrap_or_else(|| format!("{} copy", g.name)), tag: g.tag.clone(), hidden: false, parent, locked: false, recipe, axes, cut: g.cut.clone() });
+                    self.groups.insert(new, Group { name: name.unwrap_or_else(|| format!("{} copy", g.name)), tag: g.tag.clone(), hidden: false, parent, locked: false, recipe, axes, cut: g.cut.clone(), hole: g.hole, kept: g.kept.as_ref().map(|k| k.moved(glam::DMat4::from_translation(by))) });
                     if let Some(p) = parent {
                         index.kids.entry(p).or_default().push(new);
                     }
@@ -4440,7 +4446,7 @@ impl Model {
         self.materials.keys().map(|k| k.len() + 16).sum::<usize>()
             + self.tags.keys().map(|k| k.len() + 16).sum::<usize>()
             + self.tag_colors.keys().map(|k| k.len() + 16).sum::<usize>()
-            + self.groups.values().map(|g| g.name.len() + g.tag.as_ref().map_or(0, String::len)).sum::<usize>()
+            + self.groups.values().map(|g| g.name.len() + g.tag.as_ref().map_or(0, String::len) + g.kept.as_ref().map_or(0, |k| k.text_bytes())).sum::<usize>()
             + self.classes.values().map(String::len).sum::<usize>()
             + self.sections.iter().map(|s| s.name.len()).sum::<usize>()
             + self.clouds.values().map(|c| c.name.len()).sum::<usize>()
@@ -4471,7 +4477,7 @@ impl Model {
         let clouds: usize = self.clouds.values().map(|c| jl(&c.name) + 128 + (4 * c.points.len() + c.colors.len()) * 4 / 3 + 8).sum();
         let views: usize = self.views.iter().map(|v| 320 + jl(&v.name) + v.photo.as_ref().map_or(0, |p| jl(p)) + v.style.as_ref().map_or(0, jsz) + v.tags.as_ref().map_or(0, |t| t.keys().map(|k| jl(k) + 12).sum()) + v.hidden.as_ref().map_or(0, |h| 12 * h.len()) + v.only.as_ref().map_or(0, |o| 12 * o.len()) + v.sun.as_ref().map_or(0, |w| jl(&w.date) + jl(&w.time) + 30) + v.active_tag.as_ref().map_or(0, |t| jl(t) + 20) + if v.axes.is_some() { 120 } else { 0 }).sum();
         let anns: usize = self.annotations.iter().map(|a| 260 + if let Annotation::Text { text, .. } = a { jl(text) } else { 0 }).sum();
-        let groups: usize = self.groups.values().map(|g| 110 + jl(&g.name) + g.tag.as_ref().map_or(0, |t| jl(t))).sum();
+        let groups: usize = self.groups.values().map(|g| 110 + jl(&g.name) + g.tag.as_ref().map_or(0, |t| jl(t)) + g.kept.as_ref().map_or(0, |k| k.size_estimate())).sum();
         let insts: usize = self.instances.values().map(|i| 420 + jl(&i.name) + i.tag.as_ref().map_or(0, |t| jl(t)) + attr_json(&i.attrs)).sum();
         let defs: usize = self.definitions.values().map(|d| 160 + jl(&d.name) + d.source.as_ref().map_or(0, |t| jl(t)) + attr_json(&d.attrs) + d.model.size_estimate()).sum();
         let tags: usize = self.tags.keys().chain(self.tag_colors.keys()).chain(self.locked_tags.iter()).map(|k| jl(k) + 40).sum();
@@ -4671,7 +4677,7 @@ impl Model {
     /// component's own once). Copying and saving are bounded by this, not by how many ids
     /// a command names, since one id can stand for a whole subdivided model.
     pub fn entity_count(&self) -> usize {
-        self.vertices.len() + self.edges.len() + self.faces.len() + self.instances.len() + self.definitions.values().map(|d| d.model.entity_count()).sum::<usize>()
+        self.vertices.len() + self.edges.len() + self.faces.len() + self.instances.len() + self.definitions.values().map(|d| d.model.entity_count()).sum::<usize>() + self.groups.values().filter_map(|g| g.kept.as_ref()).map(|k| k.count()).sum::<usize>()
     }
 
     /// What copying these faces, groups and placements once would add (see `entity_count`).
@@ -4738,7 +4744,7 @@ impl Model {
         // scenes: the photo, and the lists of what each hides or shows (copied into every undo step)
         let photos: usize = self.views.iter().map(|v| 160 + v.photo.as_ref().map_or(0, String::len) + 8 * (v.hidden.as_ref().map_or(0, Vec::len) + v.only.as_ref().map_or(0, Vec::len))).sum();
         let clouds: usize = self.clouds.values().map(|c| 64 + 4 * c.points.len() + c.colors.len()).sum();
-        self.text_bytes() + clouds + self.geometry_bytes() + self.groups.len() * 96 + self.instances.len() * 200 + self.definitions.len() * 128 + tex + photos + self.annotations.len() * 120 + self.guides.len() * 80 + self.sheets.len() * 160 + self.sheet_items.len() * 160
+        self.text_bytes() + clouds + self.geometry_bytes() + self.groups.len() * 96 + self.groups.values().filter_map(|g| g.kept.as_ref()).map(|k| k.count() * 64).sum::<usize>() + self.instances.len() * 200 + self.definitions.len() * 128 + tex + photos + self.annotations.len() * 120 + self.guides.len() * 80 + self.sheets.len() * 160 + self.sheet_items.len() * 160
     }
 }
 

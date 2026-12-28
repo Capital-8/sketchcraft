@@ -41,6 +41,36 @@ Lines that cross a face split it; lines that meet make faces on their own.
 That's how you cut a door outline into a wall: draw it on the wall, then
 push it in.
 
+### Ready-made shapes
+
+**Draw › Ready-made Shapes** opens the **Shapes** tab of the left panel: box, cylinder, sphere, cone, pyramid, wedge, half
+sphere and tube. Click a picture, then click where the shape goes: the ground, or a face, which it then stands on. You see
+it under the pointer first. Hold **Shift** to place several; **Esc** stops.
+
+The new shape is selected and its sizes are at the top of the Channel Box: type one and press Enter. A round shape also has
+a number of **sides**, so a cylinder with 6 is a hexagon. The sizes stay after you move the shape or turn it any way, and
+its paint stays when you change them. Scaling it, or reshaping it by hand, makes it ordinary geometry.
+
+A shape starts at a round size in the model's units (20 mm, 1 in, 1 ft or 1 m), made ten times larger or smaller when that
+would be hard to see. Each one is a closed solid in a group of its own, ready for Solid Tools and 3D printing. Agents have
+the same thing as `shape {shape, at, width, depth?, height?, wall?, sides?, normal?, turn?}`, and change sizes with
+`rebuild`.
+
+### Holes
+
+A **hole** is a solid that cuts. In the Shapes tab choose **Hole** instead of **Solid**, then place a shape: on a face it goes
+into it, and on the ground it stands up. It is seen through until you cut with it. The same switch is in the Channel Box for a
+shape you have, and any closed group can be made a hole from its right-click menu.
+
+Select the solids and the holes and choose **Group and cut the holes** (Make Group does the same). With only a hole
+selected, the solid it goes into is found for you. The solids are joined, the holes are cut out, and you get one part.
+
+**Ungroup** gives the shapes back where the part now stands, each with its own sizes, so you can move a hole and cut again.
+That still works after you save the file, or move, turn, scale or copy the part. If you reshape the part by hand after cutting,
+Ungroup keeps your reshaped part and the shapes are gone.
+
+Exports, renders and the print check leave out holes that have not cut anything yet.
+
 ### Rings (torus)
 
 **Ring / Torus** (Draw menu) makes a closed, solid ring in a group. Click the center, on the ground or on a face (the

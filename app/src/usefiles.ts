@@ -26,7 +26,7 @@ import { isModelPath, pickOpen, pickSave } from "./files";
 import { isStagedPath } from "./androidsave";
 import { parseReport, readReportWhen, reportHeadline, shouldShow, type NamedReport } from "./importreport";
 import type { Sel } from "./selection";
-import { EMPTY } from "./selection";
+import { EMPTY, printable } from "./selection";
 import type { ViewportApi } from "./Viewport";
 
 export type FigureChoice = "person" | "beaver" | "none";
@@ -88,7 +88,7 @@ const BROWSER_ONLY = "In a browser SketchCraft opens .sketchcraft, .skp, .layout
 /** The model's name without its folder or extension (what a saved file is called after). */
 export const modelBase = (file: string | null) => (file?.split("/").pop() ?? "model").replace(/\.sketchcraft$/, "");
 
-export function useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, doc, setSel, onReport, onHeavy, onLayout }: {
+export function useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, doc, sel, setSel, onReport, onHeavy, onLayout }: {
   run: (cmd: Record<string, unknown>) => Promise<Reply>;
   say: (text: string, bad?: boolean) => void;
   refresh: () => Promise<void>;
@@ -100,6 +100,8 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
   setCurrentFile: (p: string | null, stamp?: string | null) => void;
   /** the open document's file and its stamp on disk, for saving it without writing over somebody else's newer version */
   doc: DocFile;
+  /** what is picked: a print file can hold just that */
+  sel: Sel;
   setSel: (s: Sel) => void;
   /** a SketchUp import finished: what came across and what did not */
   onReport?: (r: NamedReport) => void;
@@ -109,6 +111,8 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
   onLayout?: () => void;
 }) {
   const { t: tr } = useLocale();
+  /** what an export says about holes that are not cut yet: they are not in the file */
+  const holesLeft = (r: Reply) => (Number(r.holes_left_out) > 0 ? ` ${tr("hole.leftOut").replace("{n}", () => String(r.holes_left_out))}` : "");
   /** Open a bundled example (templates.ts EXAMPLES) in place of the model; the one open is kept in Backups first. */
   const openExample = async (name: string, data: ExampleData) => {
     if (!(await mayReplace(scene, tr("replace.exampleTitle").replace("{name}", () => name), tr, confirm, tr("replace.example")))) return;
@@ -496,26 +500,33 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
         if (warning && !(await confirm(tr("skp.title"), warning, tr("skp.copy")))) return;
         if (gen !== doc.gen) return;
       }
+      // for a 3D printer: one part of the model, if one is picked
+      let only = kind === "stl" || kind === "3mf" ? printable(sel, scene?.editing != null) : [];
+      if (only.length) {
+        const which = await choose(tr("palette.exportFmt").replace("{fmt}", () => kind.toUpperCase()), "", tr("cm.picked"), tr("cm.whole"));
+        if (!which || gen !== doc.gen) return;
+        if (which === "also") only = [];
+      }
       const base = modelBase(currentFile);
       const path = await pickSave(kind === "skp" ? `${base}-copy.skp` : `${base}.${kind}`, kind, kind.toUpperCase());
       if (!path || (kind === "skp" && gen !== doc.gen)) return;
       const cmd =
         kind === "stl"
-          ? { cmd: "export_stl", path, scale: 1000 }
+          ? { cmd: "export_stl", path, scale: 1000, ...(only.length ? { only } : {}) }
           : kind === "pdf"
             ? { cmd: "export_pdf", path, width: 2400, height: 1500, camera: api.current!.camera(), title: base }
-            : { cmd: `export_${kind}`, path };
+            : { cmd: `export_${kind}`, path, ...(only.length ? { only } : {}) };
       const r = await run(cmd);
       if (!r.ok) return;
       // a 3MF that is not solid still opens in a slicer but prints badly: say so, and where to look
-      if (kind === "obj" && isStagedPath(path) && (typeof r.mtl === "string" || (typeof r.images === "number" && r.images > 0))) say(`Exported ${path.split("/").pop()}, but its .mtl and pictures stayed inside the app. Export GLB to keep the pictures in one file.`, true);
-      else if (kind === "3mf" && r.solid === false) say(`Exported ${path.split("/").pop()}, but the model is not solid. Tools > Print check says what to fix.`, true);
+      if (kind === "obj" && isStagedPath(path) && (typeof r.mtl === "string" || (typeof r.images === "number" && r.images > 0))) say(`Exported ${path.split("/").pop()}, but its .mtl and pictures stayed inside the app. Export GLB to keep the pictures in one file.${holesLeft(r)}`, true);
+      else if (kind === "3mf" && r.solid === false) say(`Exported ${path.split("/").pop()}, but the model is not solid. Tools > Print check says what to fix.${holesLeft(r)}`, true);
       else if (kind === "obj" && typeof r.textures_dir === "string") {
         // the pictures are files beside the .obj: Blender shows a missing one as purple, so say what to keep together
         const skipped = Array.isArray(r.skipped) && r.skipped.length ? ` ${r.skipped.length} picture${r.skipped.length === 1 ? "" : "s"} could not be read and went out as plain color.` : "";
-        say(`Exported ${path.split("/").pop()} with ${r.mtl} and ${r.images} picture${r.images === 1 ? "" : "s"} in ${r.textures_dir}/. Keep them together in one folder.${skipped}`);
-      } else if (kind === "obj" && Array.isArray(r.skipped) && r.skipped.length) say(`Exported ${path.split("/").pop()}, but ${r.skipped.length} picture${r.skipped.length === 1 ? "" : "s"} could not be read and went out as plain color.`, true);
-      else say(`Exported ${path.split("/").pop()}`);
+        say(`Exported ${path.split("/").pop()} with ${r.mtl} and ${r.images} picture${r.images === 1 ? "" : "s"} in ${r.textures_dir}/. Keep them together in one folder.${skipped}${holesLeft(r)}`);
+      } else if (kind === "obj" && Array.isArray(r.skipped) && r.skipped.length) say(`Exported ${path.split("/").pop()}, but ${r.skipped.length} picture${r.skipped.length === 1 ? "" : "s"} could not be read and went out as plain color.${holesLeft(r)}`, true);
+      else say(`Exported ${path.split("/").pop()}${holesLeft(r)}`);
     },
     section: async (kind: "svg" | "dxf") => {
       const plane = api.current?.sectionPlane();
@@ -524,7 +535,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
       const path = await pickSave(`${base} section.${kind}`, kind, kind.toUpperCase());
       if (!path) return;
       const r = await run({ cmd: "section", ...plane, path });
-      if (r.ok) say(`Exported the section cut to ${path.split("/").pop()}`);
+      if (r.ok) say(`Exported the section cut to ${path.split("/").pop()}${holesLeft(r)}`);
     },
     /** The view on screen as flat 2D lines, hidden lines removed. A perspective view is flattened along the way the camera looks. */
     viewDxf: async (parallel: boolean) => {
@@ -533,7 +544,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
       const r = await run({ cmd: "export_view_dxf", path, camera: api.current!.camera() });
       if (!r.ok) return;
       const name = path.split("/").pop();
-      say(parallel ? `Exported the view to ${name}` : `Exported the view to ${name} as a parallel (flat) drawing: perspective is not kept. Switch to Parallel for a drawing to scale.`);
+      say(parallel ? `Exported the view to ${name}${holesLeft(r)}` : `Exported the view to ${name} as a parallel (flat) drawing: perspective is not kept. Switch to Parallel for a drawing to scale.${holesLeft(r)}`);
     },
     blueprint: async () => {
       const base = modelBase(currentFile);
@@ -541,14 +552,14 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
       if (!path) return;
       say("Drawing the blueprint: plans with dimensions and tags, elevations with levels…");
       const r = await run({ cmd: "blueprint", path, project: base });
-      if (r.ok) say(`Blueprint ready: ${(r.levels as number[]).length} floor plan${(r.levels as number[]).length === 1 ? "" : "s"} + 4 elevations${(r.pages as number) > 2 ? " + door and window schedule" : ""} in ${path.split("/").pop()}`);
+      if (r.ok) say(`Blueprint ready: ${(r.levels as number[]).length} floor plan${(r.levels as number[]).length === 1 ? "" : "s"} + 4 elevations${(r.pages as number) > 2 ? " + door and window schedule" : ""} in ${path.split("/").pop()}${holesLeft(r)}`);
     },
     report: async () => {
       const base = modelBase(currentFile);
       const path = await pickSave(`${base} report.csv`, "csv", "CSV");
       if (!path) return;
       const r = await run({ cmd: "report", path });
-      if (r.ok) say(`Report: ${(r.rows as unknown[]).length} groups and components in ${path.split("/").pop()}`);
+      if (r.ok) say(`Report: ${(r.rows as unknown[]).length} groups and components in ${path.split("/").pop()}${holesLeft(r)}`);
     },
     animation: async () => {
       const base = modelBase(currentFile);
@@ -556,14 +567,14 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
       if (!path) return;
       say(scene?.views.length && scene.views.length > 1 ? "Rendering the tour through your saved views…" : "No saved views to visit: rendering a turntable…");
       const r = await run({ cmd: "animate", path, width: 1280, height: 720, fps: 24, transition: 2, delay: 1 });
-      if (r.ok) say(`Exported ${r.frames} frames to ${path.split("/").pop()}`);
+      if (r.ok) say(`Exported ${r.frames} frames to ${path.split("/").pop()}${holesLeft(r)}`);
     },
     render: async () => {
       const base = modelBase(currentFile);
       const path = await pickSave(`${base}.png`, "png", "PNG image");
       if (!path) return;
       const r = await run({ cmd: "render", out: path, width: 1920, height: 1080, camera: api.current!.camera() });
-      if (r.ok) say(`Rendered ${path.split("/").pop()}`);
+      if (r.ok) say(`Rendered ${path.split("/").pop()}${holesLeft(r)}`);
     },
   };
   /** A disconnected drive may come back, so a failed open keeps its recent entry.

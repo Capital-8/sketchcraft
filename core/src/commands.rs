@@ -421,6 +421,48 @@ pub const UNDO_BYTES: usize = 512 << 20;
 const UNDO_STEPS: usize = 10;
 const UNDO_MOST: usize = 3;
 
+/// Commands that write, draw or check what the model makes, and change nothing in it.
+fn takes_the_result(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::ExportObj { .. }
+            | Command::ExportWeb { .. }
+            | Command::ExportGlb { .. }
+            | Command::ExportGltf { .. }
+            | Command::ExportFbx { .. }
+            | Command::ExportStl { .. }
+            | Command::Export3mf { .. }
+            | Command::ExportSheets { .. }
+            | Command::ExportDae { .. }
+            | Command::ExportKmz { .. }
+            | Command::Export3ds { .. }
+            | Command::ExportUsdz { .. }
+            | Command::ExportSkp { .. }
+            | Command::ExportDxf { .. }
+            | Command::ExportViewDxf { .. }
+            | Command::ExportPdf { .. }
+            | Command::ExportIfc { .. }
+            | Command::ExportDwg { .. }
+            | Command::Render { .. }
+            | Command::RenderBlender { .. }
+            | Command::Photoreal { .. }
+            | Command::AnimRender { .. }
+            | Command::Animate { .. }
+            | Command::AnimExport { .. }
+            | Command::FlipbookExport { .. }
+            | Command::Blueprint { .. }
+            | Command::Section { .. }
+            | Command::PrintCheck { .. }
+            | Command::Quantities { .. }
+            | Command::Report { .. }
+            | Command::CutPlan { .. }
+            | Command::ExportCutDiagrams { .. }
+            | Command::ExportCutLabels { .. }
+            | Command::ExportCutList { .. }
+            | Command::ExportCnc { .. }
+    )
+}
+
 fn uses_lent_definitions(cmd: &Command) -> bool {
     !matches!(
         cmd,
@@ -1522,6 +1564,24 @@ impl Engine {
         // inside `edit`, geometry commands work on the component's definition
         self.follow_open_path();
 
+        // a hole is not part of what is made: exports, renders and checks of the result never see it (#1021)
+        if takes_the_result(&cmd) {
+            if let Some(shown) = self.model.without_holes() {
+                let whole = std::mem::replace(&mut self.model, shown);
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run_lent(cmd)));
+                self.model = whole;
+                let mut r = outcome.unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+                if let Some(o) = r.as_object_mut() {
+                    // told, not silent: a solid turned into a hole is missing from what was made
+                    o.insert("holes_left_out".into(), json!(self.model.hole_count()));
+                }
+                return Ok(r);
+            }
+        }
+        self.run_lent(cmd)
+    }
+
+    fn run_lent(&mut self, cmd: Command) -> Result<Value> {
         let lent = self.ctx.filter(|_| uses_lent_definitions(&cmd)).and_then(|d| crate::editing::lend(&mut self.model, d));
         let Some(lent) = lent else { return self.dispatch(cmd) };
 
@@ -1545,13 +1605,13 @@ impl Engine {
                 Command::Text3d { .. } | Command::Subd { .. } | Command::CageEdit { .. } |
                 Command::Subdivide { .. } | Command::FlipEdge { .. } | Command::Bevel { .. } | Command::RoundCorner { .. } |
                 Command::Deform(..) | Command::Divide { .. } | Command::Slice { .. } | Command::Intersect { .. } | Command::Flip { .. } |
-                Command::Solid { .. } | Command::Volume { .. } | Command::FixModel { .. } | Command::Decimate { .. } | Command::CheckSolid { .. } | Command::PrintCheck { .. } | Command::MakeGear { .. } | Command::LintClearance { .. }
+                Command::Hole { .. } | Command::CutHoles { .. } | Command::Solid { .. } | Command::Volume { .. } | Command::FixModel { .. } | Command::Decimate { .. } | Command::CheckSolid { .. } | Command::PrintCheck { .. } | Command::MakeGear { .. } | Command::LintClearance { .. }
             ) => self.run_shape(c),
             c @ (
                 Command::RaiseWalls { .. } | Command::DoorSwing { .. } | Command::TerrainFromContours { .. } |
                 Command::TerrainGrid { .. } | Command::Smoove { .. } | Command::Stamp { .. } |
                 Command::Drape { .. } | Command::Wall { .. } | Command::Stairs { .. } | Command::FloorplanBuild { .. } | Command::RoomInfo { .. } | Command::Check { .. } | Command::Roof { .. } |
-                Command::Column { .. } | Command::Insert { .. } | Command::Assets { .. } | Command::ProfileSweep { .. } | Command::Railing { .. } | Command::PathPoints { .. } |
+                Command::Shape { .. } | Command::Column { .. } | Command::Insert { .. } | Command::Assets { .. } | Command::ProfileSweep { .. } | Command::Railing { .. } | Command::PathPoints { .. } |
                 Command::WallPull { .. } | Command::WallInfo { .. } | Command::PartInfo { .. } | Command::Rebuild { .. } |
                 Command::Opening { .. } | Command::OpeningInfo { .. } | Command::OpeningEdit { .. } |
                 Command::RoomRect { .. } | Command::RoomPreview { .. } | Command::Rooms

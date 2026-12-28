@@ -13,6 +13,10 @@ export const selIds = (s: Sel) => [...s.faces, ...s.edges, ...s.groups, ...s.ins
 
 export const isEmpty = (s: Sel) => selIds(s).length === 0;
 
+/** What of the selection can go to a printer by itself: groups, components, and faces once there are enough to close a
+ *  shape (one clicked face is not a part). Nothing while a component is open: its parts have their own numbers. */
+export const printable = (sel: Sel, editing: boolean): number[] => (editing ? [] : [...sel.groups, ...sel.instances, ...(sel.faces.length >= 4 ? sel.faces : [])]);
+
 /** How a click changes the selection, from the keys held (SketchUp's rules). */
 export type SelMode = "replace" | "toggle" | "add" | "subtract";
 

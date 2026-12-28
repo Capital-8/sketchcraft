@@ -114,6 +114,57 @@ await p.locator('.otree[role="tree"] [role="treeitem"] .orow').last().click();
 await wait(200);
 check(await drawn(), 'a row can be picked');
 
+// ---- a part clicked in the model: its row comes into sight, and closed groups around it open (#1011)
+await X({ cmd: 'new' });
+const parts = [];
+for (let i = 0; i < 60; i++) {
+  const at = [(i % 10) * 1.5, Math.floor(i / 10) * 1.5, 0];
+  const r = await X({ cmd: 'rect', from: at, to: [at[0] + 1, at[1] + 1, 0] });
+  const made = (await pageScene(p)).faces.find((f) => f.group == null);
+  if (!r.ok || !made) throw new Error('a square was not made');
+  parts.push((await X({ cmd: 'group', ids: [made.id], name: `Part ${String(i + 1).padStart(2, '0')}` })).group);
+}
+const holder = (await X({ cmd: 'group', ids: [parts[59]], name: 'Zone' })).group;
+await reload();
+const clickPart = async (i) => {
+  const [x, y] = await p.evaluate(([x, y, z]) => {
+    const T = window.__sketchcraftView.current;
+    const v = T.camera.position.clone().set(x, y, z).project(T.camera);
+    const r = document.querySelector('.viewport canvas').getBoundingClientRect();
+    return [r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height];
+  }, [(i % 10) * 1.5 + 0.5, Math.floor(i / 10) * 1.5 + 0.5, 0]);
+  await p.mouse.click(x, y);
+  await wait(500);
+  return [x, y];
+};
+// whether a row is drawn, selected, and inside what its panel shows
+const rowState = (gid) =>
+  p.evaluate((gid) => {
+    const el = document.querySelector(`.otree[role="tree"] [data-row="${gid}"]`);
+    if (!el) return 'not drawn';
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return `${el.contains(hit) ? 'in sight' : 'out of sight'}${el.classList.contains('on') ? ', picked' : ''}`;
+  }, gid);
+const listTop = () => p.evaluate(() => document.querySelector('.otree[role="tree"]').getBoundingClientRect().top);
+check((await rowState(parts[49])) === 'out of sight', `a row far down starts out of sight (${await rowState(parts[49])})`);
+await clickPart(49);
+check((await rowState(parts[49])) === 'in sight, picked', `clicking its part in the model brings it into sight (${await rowState(parts[49])})`);
+await p.screenshot({ path: path.join(shots, 'outliner-follows.png') });
+const stayed = await listTop();
+await clickPart(48);
+check((await rowState(parts[48])) === 'in sight, picked' && Math.abs((await listTop()) - stayed) < 1, 'a row already in sight is picked without moving the list');
+const zone = p.locator(`.otree[role="tree"] [data-row="${holder}"]`);
+await zone.locator('.caret').click();
+await wait(200);
+check((await rowState(parts[59])) === 'not drawn', 'a closed group hides the part in it');
+// open the group in the model (double-click), then click the part in it
+const [zx, zy] = await clickPart(59);
+await p.mouse.dblclick(zx, zy);
+await wait(700);
+await clickPart(59);
+check((await rowState(parts[59])) === 'in sight, picked', `picking a part in a closed group opens the group's row (${await rowState(parts[59])})`);
+
 // ---- a big model: the outliner draws a capped number of rows, says how many more, and a search reaches the rest
 const BIG = 40000;
 await X({ cmd: 'new' });

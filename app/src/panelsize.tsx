@@ -2,16 +2,17 @@
 // keys); a double-click puts it back. The widths are kept between sessions and reach the layout as two CSS
 // variables on the app (--left-w, --right-w); a layout without a value keeps its own width.
 import { useCallback, useEffect, useLayoutEffect, useState, type CSSProperties } from "react";
+import type { UiSize } from "./uisize";
 
 export type PanelSide = "left" | "right";
-const KEY = (s: PanelSide) => `sketchcraft.panelWidth.${s}`;
+const KEY = (s: PanelSide, size: UiSize) => `sketchcraft.panelWidth.${s}${size === "compact" ? ".compact" : ""}`;
 export const MIN_PANEL = 180;
 /** never more than this share of the window, so the model always keeps most of it */
 const MAX_SHARE = 0.5;
 
-const read = (s: PanelSide): number | null => {
+const read = (s: PanelSide, size: UiSize): number | null => {
   try {
-    const v = Number(localStorage.getItem(KEY(s)));
+    const v = Number(localStorage.getItem(KEY(s, size)));
     return Number.isFinite(v) && v >= MIN_PANEL ? v : null;
   } catch {
     return null;
@@ -21,17 +22,21 @@ const read = (s: PanelSide): number | null => {
 export const clampPanel = (w: number, windowWidth: number) => Math.round(Math.max(MIN_PANEL, Math.min(w, Math.max(MIN_PANEL, windowWidth * MAX_SHARE))));
 
 /** The widths chosen so far, the style that applies them, and a setter (null: the layout's own width). */
-export function usePanelWidths() {
-  const [w, setW] = useState<Record<PanelSide, number | null>>(() => ({ left: read("left"), right: read("right") }));
+export function usePanelWidths(size: UiSize) {
+  const [widths, setWidths] = useState(() => ({
+    standard: { left: read("left", "standard"), right: read("right", "standard") },
+    compact: { left: read("left", "compact"), right: read("right", "compact") },
+  }));
+  const w = widths[size];
   const set = useCallback((s: PanelSide, v: number | null) => {
-    setW((o) => ({ ...o, [s]: v }));
+    setWidths((previous) => ({ ...previous, [size]: { ...previous[size], [s]: v } }));
     try {
-      if (v == null) localStorage.removeItem(KEY(s));
-      else localStorage.setItem(KEY(s), String(v));
+      if (v == null) localStorage.removeItem(KEY(s, size));
+      else localStorage.setItem(KEY(s, size), String(v));
     } catch {
       /* private window: the width lasts this session */
     }
-  }, []);
+  }, [size]);
   const style: CSSProperties = {};
   const vw = typeof window === "undefined" ? 1600 : window.innerWidth;
   if (w.left != null) (style as Record<string, string>)["--left-w"] = `${clampPanel(w.left, vw)}px`;

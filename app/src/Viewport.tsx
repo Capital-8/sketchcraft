@@ -3,6 +3,7 @@ import { glideOn, watchGlide } from "./glide";
 import { translate, useLocale } from "./locale";
 import { TEXTURING_SET } from "./texturing-set";
 import { fileLabel, fixtureOf, wallSnap } from "./fixtures";
+import { placesHole, shapeOf, shapePreview, standsAlong, startSize } from "./shapes";
 import { innermostPart, laidOutParts } from "./laidoutbar";
 // The 3D view. Draws the engine's scene with three.js and turns mouse and
 // keyboard input into engine commands. Z is up, units are meters.
@@ -50,7 +51,7 @@ import { combine, EMPTY, selIds, selMode, toggle, type Sel } from "./selection";
 import { formatLength, parseLengths } from "./units";
 import { anchorOf, axesOf, gripsOf, pull, typedFactor, type Grip, type Triple } from "./scalegrips";
 import { limitTube, parseTorusTyped, torusCommand } from "./torus";
-import { autoTagColor, ACCENT, SCALE_GREEN, WARN_RED, BACKGROUNDS, hasSky, skyDome, tintSky } from "./viewport/colors";
+import { autoTagColor, ACCENT, HOLE_COLOR, SCALE_GREEN, WARN_RED, BACKGROUNDS, hasSky, skyDome, tintSky } from "./viewport/colors";
 import { hexNumber, loadSelectionStyle, onSelectionStyle } from "./selectionstyle";
 import { splitLocked } from "./viewport/lockedsel";
 import { levelKey, selectable } from "./editcontext";
@@ -5065,6 +5066,11 @@ export default function Viewport(props: Props) {
           const q = spot.at.clone().project(t.current!.camera);
           setHint({ x: (q.x * 0.5 + 0.5) * r.width, y: (-q.y * 0.5 + 0.5) * r.height, label: translate(localeRef.current, "fixtures.snapHint"), kind: "face" });
         }
+        const shape = L.tool === "place" ? shapeOf(L.placeAsset) : null;
+        if (shape) {
+          const s = shapePreview(shape, startSize(sceneNow().units || "m", worldPerPixel(sn.p)), arr(sn.p) as Vec3, standsAlong(sn.face ? (sn.face.normal as Vec3) : null, placesHole(L.placeAsset)));
+          t.current!.preview.add(overlayMesh(s.tris, 0.3, placesHole(L.placeAsset) ? HOLE_COLOR : ACCENT), lines(s.lines, ACCENT, false));
+        }
       } else setHint(null);
       if (["select", "erase", "paint", "push", "offset", "inset", "followme", "section", "move", "rotate", "scale", "roof", "wallpull", "room", "insertloop"].includes(L.tool)) {
         const he = ["select", "erase", "move", "insertloop"].includes(L.tool) || st.current.op?.t === "followme" ? pickEdge(e) : null;
@@ -5722,6 +5728,15 @@ export default function Viewport(props: Props) {
       if (!L.placeAsset) return;
       const sn = infer(E, e, {});
       const n = sn.face ? V(sn.face.normal) : UP;
+      // a ready-made shape stands on what was clicked, is picked so its sizes show, and Place mode ends (Shift: another)
+      const shape = shapeOf(L.placeAsset);
+      if (shape) {
+        const r = await run({ cmd: "shape", shape, at: arr(sn.p), normal: standsAlong(sn.face ? (sn.face.normal as Vec3) : null, placesHole(L.placeAsset)), hole: placesHole(L.placeAsset), width: startSize(sceneNow().units || "m", worldPerPixel(sn.p)) });
+        if (r.ok && e.shiftKey) return;
+        L.setTool("select");
+        if (r.ok) L.setSel({ ...EMPTY, groups: [r.group as number] });
+        return;
+      }
       // doors and windows face out of the wall they're dropped on
       const wall = Math.abs(n.z) < 0.5;
       let rot = wall ? THREE.MathUtils.radToDeg(Math.atan2(n.y, n.x)) + 90 : 0;
@@ -6427,7 +6442,7 @@ export default function Viewport(props: Props) {
           style={{ left: Math.min(box.x0, box.x1) + paneOffset().x, top: Math.min(box.y0, box.y1) + paneOffset().y, width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }}
         />
       )}
-      {placeAsset && tool === "place" && <div className="mode-pill">{tl("vp.placing").replace("{name}", () => String(fixtureOf(placeAsset) ? translate(language, `fixture.${placeAsset}`) : TEXTURING_SET.some((m) => m.key === placeAsset) ? translate(language, `texset.${placeAsset}`) : placeAsset.startsWith("file:") ? fileLabel(placeAsset.slice(5)) : placeAsset.replace("_", " ")))}</div>}
+      {placeAsset && tool === "place" && <div className="mode-pill">{tl("vp.placing").replace("{name}", () => String(shapeOf(placeAsset) ? translate(language, `shape.${shapeOf(placeAsset)}`) : fixtureOf(placeAsset) ? translate(language, `fixture.${placeAsset}`) : TEXTURING_SET.some((m) => m.key === placeAsset) ? translate(language, `texset.${placeAsset}`) : placeAsset.startsWith("file:") ? fileLabel(placeAsset.slice(5)) : placeAsset.replace("_", " ")))}</div>}
     </div>
   );
 }

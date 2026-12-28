@@ -6,6 +6,44 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.29] - 2026-12-28
+
+The maker's version: place ready-made shapes, cut holes with them, and print just the part you picked.
+
+### Added
+- **Ready-made shapes.** The new Shapes tab has a box, cylinder, sphere, cone, pyramid, wedge, half sphere and tube. Click
+  one, click where it goes, and type its exact sizes in the Channel Box, now or later. (Refs #1020)
+- **Holes.** Turn any closed solid into a hole, put it in another and choose Group and cut the holes. Ungroup gives the
+  shapes back to move or resize, even after you save, move or turn the part. Exports and renders only show the finished,
+  cut part. (Refs #1021)
+- **Print just one part.** With something selected, STL and 3MF export ask whether you want only that or the whole model.
+  (Refs #1019)
+- **Native Windows ARM64 builds.** An installer, portable ZIP and command-line build for Windows on Arm.
+  Thanks to dimitarsp. (#1014)
+- **Smaller tools and panels.** In Themes, under UI size, make the toolbar icons, the panels or both compact, for more room
+  around your model. Each size remembers the panel widths you set. Thanks to dimitarsp. (#1031)
+- **Reports and ideas in Help › About.** The people who reported problems and suggested things are thanked there by name,
+  beside those who wrote code.
+
+### Changed
+- **A model you share keeps its colours.** Pictures on materials still stay behind, but the colours they show now go with
+  the model, so a leather chair arrives brown and not white. (Refs #1012)
+- **Too heavy to share? Make it lighter from there.** The Share window now opens Simplify set to the right amount and comes
+  back when it is done. A shared model may be 8 MB, twice as much as before. Thanks to Praveenduddu. (Refs #1012)
+- **The Outliner goes to what you pick.** Click a group or component in the model and the Outliner opens the groups around it
+  and scrolls to its row. Thanks to needbrew. (#1011)
+
+### Fixed
+- **Small parts are checked finely enough.** A closed part a few millimetres across, with very short edges, could be called
+  not solid. (Refs #1021)
+- **A hollow that touches the outside is no mistake.** The solid check could call such a part not solid, and Fix model could
+  turn the hollow inside out. (Refs #1021)
+- **A damaged file no longer stops the solid check.** A face without corners made the solid check, Print check and Fix model
+  fail; now they skip it.
+- **Simplify after opening a heavy file.** The window that offers to simplify it could open with nothing to work on, show an
+  error and say "Counting triangles…" for good. It now always works on the model you opened. Thanks to Praveenduddu. (#1012)
+- **Painted corners in quick pictures.** Colours painted on corners came out darker there than in the view.
+
 ## [0.3.28] - 2026-12-27
 
 The better together version: SketchCraft builds the model and RenderCraft shows it at its best, side by side and in step.
@@ -21,6 +59,7 @@ SketchUp and LayOut files come in truer, and big models stay quick to draw in.
 - **Save as scene… in the right-click menu**, under Camera, on empty space in the view.
 - **Saved scene confirmation.** The Views panel, Previz, Render and the right-click menu ask before replacing a scene.
   After saving, the scene tab scrolls into sight and stays highlighted alongside a brief confirmation.
+  Thanks to rsiqueira. (#969)
 - **Realistic pictures and films through your assistant.** One connected to SketchCraft can now use RenderCraft too: show the
   model there, or make a picture or a film of it, without a second connection. It asks you before the first
   use. RenderCraft has to be installed. (Refs #990)
@@ -32,6 +71,7 @@ SketchUp and LayOut files come in truer, and big models stay quick to draw in.
   they are needed, so the model stays small. Thanks to rsiqueira. (#987)
 - **Lamp brightness in lumens and colour temperature in kelvin.** In Materials, choose Lamp and a material to light a
   native render. Start with 800 lm at 2700 K, or restore the original finish. Faces with the same material share the light output.
+  Thanks to rsiqueira. (#970)
 
 ### Changed
 - **RenderCraft comes first for realistic pictures.** The Render window recommends it at the top, and it leads the render
@@ -41,7 +81,10 @@ SketchUp and LayOut files come in truer, and big models stay quick to draw in.
   without building the rest again. (Refs #978)
 - **Big models with repeated components open faster when something in them is hidden.** One hidden face made the view load
   every copy by itself. Thanks to rsiqueira. (#1002)
+- **Gardens and other models with many copies are lighter to draw.** Copies at a middle distance are drawn with fewer
+  triangles, and get all their faces back as you come closer. Thanks to rsiqueira. (#976)
 - **Faster scene changes.** Saving a camera or recalling a view with unchanged model settings now keeps the drawing in memory. Recalling a scene applies its section cut once.
+  Thanks to rsiqueira. (#968)
 - **Blueprint trace reads scans far better.** On our test scans it now finds every staircase (it found about one in three),
   almost every door it reports is a door, and it sees more of the windows. Outside walls thicker than about 27 cm are found,
   with thin partitions beside them, and a room's name or a door's leaf is no longer taken for a wall (#530).
@@ -81,6 +124,7 @@ SketchUp and LayOut files come in truer, and big models stay quick to draw in.
   no longer shows, and closing it stops the rest. (Refs #971)
 - **Small lamps in renders.** Emission strength controls how brightly a material lights its surroundings. The renderer now samples light from glowing faces directly on both CPU and GPU.
   Surfaces with the Glow finish, which has a strength of 3, now render three times as bright as before.
+  Thanks to rsiqueira. (#970)
 - **LayOut pages look like they did in LayOut.** A `.layout` page now shows its coloured shapes and pictures on the sheet,
   not only its lines, with pictures the right way up. The page keeps its own border and title block, without one of ours
   drawn over it. (Refs #784, Refs #851)
@@ -2696,7 +2740,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.28...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.29...HEAD
+[0.3.29]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.28...v0.3.29
 [0.3.28]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.27...v0.3.28
 [0.3.27]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.26...v0.3.27
 [0.3.26]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.25...v0.3.26

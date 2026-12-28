@@ -4,6 +4,9 @@
 // block); Entity Info says a group is solid and gives its volume; edit one copy of a component and every copy
 // changes; double-click down into a component inside a group and Esc back out, one level at a time.
 //   node tools/ui-tests/run.mjs feel-print
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { feel } from './feel-lib.mjs';
 
 const { p, X, scene, until, near, iso, move, click, key, type, fresh, story, check, wait, done } = await feel();
@@ -98,6 +101,53 @@ await story('Entity Info: solid and its volume', async () => {
   await p.getByText(/Solid|Not solid|Open edges/i).first().waitFor({ timeout: 10000 }).catch(() => {}); // the engine answers the volume question a moment later
   const text = await p.locator('body').innerText();
   check(/Solid/i.test(text) && /1(\.0+)?\s*m³|1(\.0+)?\s*m3/.test(text), `selecting a closed group says it is a solid of 1 m³ (${(/Volume[^\n]*/.exec(text) ?? /Solid[^\n]*/.exec(text) ?? [''])[0]})`);
+});
+
+await story('Print one part: STL of only what is selected (#1019)', async () => {
+  await fresh(async () => boxCmds(0, 0, 2, 1, 0.5));
+  let s = await scene();
+  await X({ cmd: 'group', ids: s.faces.map((f) => f.id), name: 'Plate' });
+  await boxCmds(4, 0, 5, 1, 1);
+  s = await scene();
+  await X({ cmd: 'group', ids: s.faces.filter((f) => f.group == null).map((f) => f.id), name: 'Cube' });
+  await reload();
+  await iso([2.5, 0.5, 0.5]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-print-one-'));
+  const exportStl = async (name, answer) => {
+    await p.locator('[role=menubar] > .menubar-item > button[data-menu="file"]').click();
+    await p.getByRole('menuitem', { name: /^Export/ }).first().hover();
+    await p.getByRole('menuitem', { name: /^STL/ }).click();
+    await p.locator('.ask').waitFor();
+    if (answer) await p.locator('.ask button', { hasText: answer }).click();
+    const box = p.locator('.ask input');
+    await box.waitFor();
+    await box.fill(path.join(dir, name));
+    await box.press('Enter');
+    const file = path.join(dir, name);
+    for (let i = 0; i < 50 && !fs.existsSync(file); i++) await wait(100);
+    const b = fs.readFileSync(file);
+    let far = -Infinity;
+    for (let o = 84; o < b.length; o += 50) for (const k of [12, 24, 36]) far = Math.max(far, b.readFloatLE(o + k));
+    return { n: b.readUInt32LE(80), far };
+  };
+  try {
+    await key('Space');
+    await click([1, 0, 0.25]);
+    await wait(300);
+    const one = await exportStl('one.stl', 'Only what is selected');
+    check(one.n === 12 && near(one.far, 2000, 0.5), `only the plate, 2000 mm long (${one.n} triangles, to x = ${one.far} mm)`);
+    const all = await exportStl('all.stl', 'The whole model');
+    check(all.n === 24 && near(all.far, 5000, 0.5), `or both parts (${all.n} triangles)`);
+    await key('Space');
+    await key('Escape');
+    await p.evaluate(() => document.activeElement?.blur());
+    await click([2.5, -3, 0]);
+    await wait(300);
+    const none = await exportStl('none.stl', null);
+    check(none.n === 24, `with nothing selected it doesn't ask (${none.n} triangles)`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 await story('edit one copy, every copy changes', async () => {

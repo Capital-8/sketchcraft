@@ -121,6 +121,25 @@ try {
   await p.waitForSelector('.simplify', { state: 'detached', timeout: 15000 }).catch(() => {});
   check((await p.locator('.simplify').count()) === 0, 'Escape closes it without changing anything');
   check((await count()) === before, 'the model is as it was');
+
+  console.log('\n## File > Open on a heavy mesh: the window counts what came in, though opening clears the selection (#1012)');
+  const n = 160;
+  const obj = [];
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) obj.push(`v ${i / n} ${0.1 * Math.sin((9 * i) / n) * Math.cos((7 * j) / n)} ${j / n}`);
+  for (let i = 0; i < n; i++)
+    for (let j = 0; j < n; j++) {
+      const a = i * (n + 1) + j + 1;
+      const c = a + n + 1;
+      obj.push(`f ${a} ${a + 1} ${c}`, `f ${a + 1} ${c + 1} ${c}`);
+    }
+  await p.locator('[role=menubar] > .menubar-item > button[data-menu="file"]').click();
+  const chooser = p.waitForEvent('filechooser', { timeout: 15000 });
+  await p.getByRole('menuitem', { name: /^Open…/ }).click();
+  await (await chooser).setFiles({ name: 'grid.obj', mimeType: 'text/plain', buffer: Buffer.from(obj.join('\n')) });
+  await p.waitForSelector('.simplify', { timeout: 60000 });
+  await p.waitForFunction(() => /51,200/.test(document.querySelector('[data-field="simplify-now"]')?.textContent ?? ''), null, { timeout: 20000 }).catch(() => {});
+  check(/51,200/.test((await p.locator('[data-field="simplify-now"]').allInnerTexts()).join('')), 'the window that opens by itself counts the 51,200 triangles');
+  check((await p.locator('.simplify [role=alert]').count()) === 0, 'and shows no error');
 } catch (e) {
   console.log('FAIL ' + String(e).split('\n')[0]);
   failed++;
