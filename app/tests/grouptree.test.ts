@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTree, descendants, flatten, matching, MAX_OUTLINE_DEPTH, MAX_OUTLINE_ROWS, type TreeScene } from "../src/grouptree";
+import { buildTree, descendants, flatten, groupsAround, matching, newlyPicked, MAX_OUTLINE_DEPTH, MAX_OUTLINE_ROWS, type TreeScene } from "../src/grouptree";
 import { groupRepairNotice, groupRepairOf, MAX_GROUP_DEPTH } from "../src/grouprepair";
 import { LANGUAGE_IDS, LANGUAGE_TABLE } from "../src/languages";
 import { translate } from "../src/locale";
@@ -8,6 +8,37 @@ const group = (id: number, parent: number | null, name = `G${id}`) => ({ id, nam
 /** `depth` groups, each inside the one before it */
 const chain = (depth: number): TreeScene => ({ groups: Array.from({ length: depth }, (_, i) => group(i + 1, i === 0 ? null : i, `Level ${i + 1}`)), instances: [] });
 const open = () => true;
+
+describe("the outliner goes to what was picked (#1011)", () => {
+  const sel = (groups: number[], instances: number[] = []) => ({ groups, instances });
+  it("names the one thing newly picked, and nothing for the same pick or several at once", () => {
+    expect(newlyPicked(sel([]), sel([4]))).toBe(4);
+    expect(newlyPicked(sel([4]), sel([4], [9]))).toBe(9);
+    expect(newlyPicked(sel([4]), sel([4]))).toBeNull();
+    expect(newlyPicked(sel([4, 5]), sel([4]))).toBeNull();
+    expect(newlyPicked(sel([]), sel([4, 5]))).toBeNull();
+  });
+
+  it("finds the groups around a part, and stops when parents come round", () => {
+    const scene: TreeScene = { groups: [group(1, null), group(2, 1)], instances: [{ id: 5, name: "Chair", hidden: false, tag: null, parent: 2 }] };
+    expect(groupsAround(scene, 5)).toEqual([2, 1]);
+    expect(groupsAround(scene, 1)).toEqual([]);
+    expect(groupsAround({ groups: [group(1, 2), group(2, 1)], instances: [] }, 1)).toEqual([2]);
+  });
+
+  it("draws the picked row past the cap, with its groups, and counts the rest", () => {
+    const scene: TreeScene = { groups: [...Array.from({ length: 10 }, (_, i) => group(i + 1, null)), group(20, 9, "Inside")], instances: [] };
+    const roots = buildTree(scene);
+    const plain = flatten(roots, open, null, 4);
+    expect([plain.rows.length, plain.more]).toEqual([4, 7]);
+    const { rows, more } = flatten(roots, open, null, 4, 20);
+    expect(rows.map((r) => [r.node.id, r.depth])).toEqual([[1, 0], [2, 0], [3, 0], [4, 0], [9, 0], [20, 1]]);
+    expect(more).toBe(5);
+    // already drawn, or not in the model: nothing is added
+    expect(flatten(roots, open, null, 4, 2)).toEqual(plain);
+    expect(flatten(roots, open, null, 4, 999)).toEqual(plain);
+  });
+});
 
 describe("the outliner's tree walks do not recurse", () => {
   it("builds, searches and lists a model nested 50,000 levels deep without overflowing the stack", () => {

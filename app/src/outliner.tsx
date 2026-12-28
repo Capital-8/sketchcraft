@@ -4,7 +4,7 @@
 // renamed in place; tags get a color, a solo and a rename.
 
 import { cleanLabel } from "./pluginclean";
-import { memo, useMemo, useRef, useState, type ReactElement } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { ask } from "./ask";
 import { useLocale } from "./locale";
 import { type Reply, type Scene } from "./engine";
@@ -16,10 +16,23 @@ import { HatchControls } from "./hatchstyle";
 import { CutStyleControls } from "./cutstyle";
 import { CutPriority } from "./cutpriorityeditor";
 import { DEFAULT_TAG_SORT, TAG_PRESETS, TAG_SORTS, loadTagSort, loadTagStyles, rememberTags, saveTagSort, saveTagStyles, sortTags, type TagSort } from "./tagsort";
-import { buildTree, flatten, matching, sameRows, MAX_OUTLINE_DEPTH, type Row, type TreeNode as Node } from "./grouptree";
+import { scrollNeeded } from "./scenesave";
+import { buildTree, flatten, groupsAround, matching, newlyPicked, sameRows, MAX_OUTLINE_DEPTH, MAX_OUTLINE_ROWS, type Row, type TreeNode as Node } from "./grouptree";
 
 /** Rows deeper than this are drawn at this indent (a model can be nested far deeper than the panel is wide). */
 const INDENT_LEVELS = 24;
+
+/** Bring a row into sight by scrolling the panel it is in, and only that (scrollIntoView would also push the model view).
+ *  A row already in sight stays where it is; one that isn't comes to the middle, with its neighbours around it. */
+function showRow(row: HTMLElement) {
+  let box = row.parentElement;
+  while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+  if (!box || box === document.documentElement || box === document.body) return;
+  const b = box.getBoundingClientRect();
+  const r = row.getBoundingClientRect();
+  if (!r.height || !b.height || !scrollNeeded(b.top, b.bottom, r.top, r.bottom)) return;
+  box.scrollBy({ top: (r.top + r.bottom) / 2 - (b.top + b.bottom) / 2 });
+}
 
 type Run = (cmd: Record<string, unknown>) => Promise<Reply>;
 
@@ -36,13 +49,30 @@ export const Outliner = memo(function Outliner({ scene, sel, setSel, run, byTag,
   const [over, setOver] = useState<number | "top" | null>(null);
   const [query, setQuery] = useState("");
   const full = useMemo(() => buildTree(scene), [scene]);
+  // something picked in the model: the groups it sits in open and its row comes into sight (#1011). Only when it is newly
+  // picked, so a group closed afterwards stays closed and the list stays where it was scrolled to.
+  const [picked, setPicked] = useState<number | null>(null);
+  const pickedBefore = useRef<Sel>(EMPTY);
+  const toShow = useRef<number | null>(null);
+  const tree = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const id = newlyPicked(pickedBefore.current, sel);
+    pickedBefore.current = sel;
+    if (id == null) return;
+    toShow.current = id;
+    setPicked(id);
+    const around = groupsAround(scene, id);
+    setClosed((now) => (around.some((g) => now.has(g)) ? new Set([...now].filter((g) => !around.includes(g))) : now));
+    // (looks at the scene there is when something is picked; a change to the model alone moves nothing)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel]);
   // searching: rows whose name or tag matches, with the groups they sit in. The rows are one flat list worked out
   // without recursion (a model nested hundreds of levels deep must not overflow the stack), indented by their depth.
   const { rows: built, cut, more } = useMemo(() => {
     const searching = query.trim() !== "";
     const only = searching ? matching(full, query) : null;
-    return flatten(full, (id) => searching || !closed.has(id), only);
-  }, [full, query, closed]);
+    return flatten(full, (id) => searching || !closed.has(id), only, MAX_OUTLINE_ROWS, picked);
+  }, [full, query, closed, picked]);
   // a part moved, or a face drawn, changes none of these rows: the list they were drawn from is kept, and so are they
   const lastRows = useRef(built);
   if (lastRows.current !== built && !sameRows(lastRows.current, built)) lastRows.current = built;
@@ -127,6 +157,7 @@ export const Outliner = memo(function Outliner({ scene, sel, setSel, run, byTag,
           className={`orow ${selected(n) ? "on" : ""} ${off ? "dim" : ""} ${over === n.id ? "drop" : ""}`}
           style={{ paddingLeft: 6 + Math.min(depth, INDENT_LEVELS) * 14 }}
           data-drop={n.kind === "groups" ? n.id : undefined}
+          data-row={n.id}
           onPointerDown={(e) => startPress(e, n)}
           onClick={(e) => {
             if (suppressClick.current) return void (suppressClick.current = false);
@@ -188,6 +219,14 @@ export const Outliner = memo(function Outliner({ scene, sel, setSel, run, byTag,
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const rowEls = useMemo(() => rows.map(row), [rows, sel, setSel, run, t, renaming, name, closed, over, query, tagColors]);
+  // once its row is drawn (the groups around it may have had to open first)
+  useEffect(() => {
+    if (toShow.current == null) return;
+    const el = tree.current?.querySelector<HTMLElement>(`[data-row="${toShow.current}"]`);
+    if (!el) return;
+    toShow.current = null;
+    showRow(el);
+  }, [rowEls, sel]);
 
   return (
     <>
@@ -222,7 +261,7 @@ export const Outliner = memo(function Outliner({ scene, sel, setSel, run, byTag,
       {(scene.groups.length + scene.instances.length > 6 || query) && (
         <input className="otree-search" type="search" placeholder={t("outliner.search")} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setQuery("")} aria-label={t("outliner.searchAria")} />
       )}
-      <ul className="otree" role="tree" aria-label={t("outliner.hierarchy")}>
+      <ul ref={tree} className="otree" role="tree" aria-label={t("outliner.hierarchy")}>
         {query.trim() && !rows.length && <li className="empty">{t("outliner.nothingNamed").replace("{q}", () => String(query.trim()))}</li>}
         {rowEls}
         {cut > 0 && <li className="muted-row">{t(cut === 1 ? "outliner.deep.one" : "outliner.deep.many").replace("{n}", () => String(String(cut))).replace("{max}", () => String(String(MAX_OUTLINE_DEPTH)))}</li>}
