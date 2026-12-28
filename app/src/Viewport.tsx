@@ -81,7 +81,7 @@ import { pictureSize } from "./picturecost";
 import { paintCommand, paintReach } from "./paintmods";
 import { DEFAULT_VPAINT, effectiveRadius, extendStroke, ringPoints, sceneDiagonal, stepRadius, strokeCommand } from "./vertexpaint";
 import type { ToolView } from "./pluginhost";
-import type { Tool, BuildSettings, FaceStyle, Backdrop, Styles, Cam, ViewportApi, PluginPoint, Props, Op, LabelSpec, Last, WallPlan, RoomPreview, RoomRow, TPaintRun } from "./viewport/types";
+import type { Tool, BuildSettings, FaceStyle, Backdrop, Styles, Cam, ViewportApi, PickOne, PluginPoint, Props, Op, LabelSpec, Last, WallPlan, RoomPreview, RoomRow, TPaintRun } from "./viewport/types";
 import { stairRailingFields } from "./assemblies";
 import { newWheelMemory, wheelKind } from "./viewport/wheel";
 import { readWheelSeen, WHEEL_SEEN_KEY } from "./viewport/wheelpref";
@@ -192,6 +192,8 @@ export default function Viewport(props: Props) {
     grips: THREE.Group;
     /** what was just moved, turned or scaled, shown where it goes until the engine's answer is drawn */
     settling: THREE.Group;
+    /** Line up's outline and ghosts */
+    lineup: THREE.Group;
     /** SubD mode's cage and live surface */
     cage: THREE.Group;
     ground: THREE.Group;
@@ -301,12 +303,15 @@ export default function Viewport(props: Props) {
     /** Tools › Solid Tools: waiting for clicks on two solids (the first one picked cuts, for Subtract and Trim) */
     /** the left button went down with a plugin tool: its release goes there too */
     pluginDown?: boolean;
+    pickOne?: PickOne | null;
     solidPick?: { op: string; label: string; first: number | null } | null;
     press: { x: number; y: number; fresh: boolean } | null;
     labels: LabelSpec[];
     liveLabels: LabelSpec[];
+    /** the tag on the one that stays put (Line up) */
+    stayLabel: LabelSpec[];
     labelEls: Map<string, HTMLDivElement>;
-  }>({ press: null, labels: [], liveLabels: [], labelEls: new Map(), op: null, last: null, lastAt: -1, lock: null, hover: null, hoverEdge: null, hoverGrip: null, hoverGuide: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, zoomAt: null, space: false, spaceUsed: false, built: null, drawn: null, fitted: false, fitNext: false, section: null, sections: [], segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS, loop: 1, loopT: null }, loopRing: null, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
+  }>({ press: null, labels: [], liveLabels: [], stayLabel: [], labelEls: new Map(), op: null, last: null, lastAt: -1, lock: null, hover: null, hoverEdge: null, hoverGrip: null, hoverGuide: null, wall: null, rooms: [], cutaway: null, snap: null, shiftLock: false, zoomY: null, zoomAt: null, space: false, spaceUsed: false, built: null, drawn: null, fitted: false, fitNext: false, section: null, sections: [], segs: { circle: 24, polygon: 6, spline: DEFAULT_SPLINE_SEGMENTS, loop: 1, loopT: null }, loopRing: null, rightDown: null, menuAt: -1e9, panAt: -1e9, selOverride: null });
 
   /** render on demand: decides each animation frame whether the view needs drawing */
   const frameWatch = useRef<FrameWatch | null>(null);
@@ -565,11 +570,12 @@ export default function Viewport(props: Props) {
     const cage = new THREE.Group();
     const grips = new THREE.Group();
     const settling = new THREE.Group();
-    world.add(model, overlay, preview, grips, settling, cage, cloudGroup.current);
+    const lineup = new THREE.Group();
+    world.add(model, overlay, preview, grips, settling, lineup, cage, cloudGroup.current);
     // only the model's own faces cast ambient occlusion
-    for (const o of [overlay, preview, grips, settling, cage]) skipAO(o);
+    for (const o of [overlay, preview, grips, settling, lineup, cage]) skipAO(o);
 
-    t.current = { renderer, persp, ortho, camera: persp, controls, world, sun, model, overlay, preview, grips, settling, cage, ground, sky, catcher, pickMesh: null, editMesh: null, groundZ: 0 };
+    t.current = { renderer, persp, ortho, camera: persp, controls, world, sun, model, overlay, preview, grips, settling, lineup, cage, ground, sky, catcher, pickMesh: null, editMesh: null, groundZ: 0 };
     const syncControlsNear = () => syncPerspectiveNear(t.current!.camera.position.distanceTo(controls.target));
     controls.addEventListener("change", syncControlsNear);
 
@@ -886,7 +892,7 @@ export default function Viewport(props: Props) {
   function syncLabels() {
     const layer = labelLayer.current;
     if (!layer) return;
-    const specs = [...st.current.labels, ...st.current.liveLabels];
+    const specs = [...st.current.labels, ...st.current.liveLabels, ...st.current.stayLabel];
     const keep = new Set(specs.map((x) => x.key));
     for (const [k, el] of st.current.labelEls) {
       if (!keep.has(k)) {
@@ -945,7 +951,7 @@ export default function Viewport(props: Props) {
     const r = viewRect();
     const w = r.width;
     const h = r.height;
-    for (const spec of [...st.current.labels, ...st.current.liveLabels]) {
+    for (const spec of [...st.current.labels, ...st.current.liveLabels, ...st.current.stayLabel]) {
       const el = st.current.labelEls.get(spec.key);
       if (!el) continue;
       const q = spec.p.clone().project(T.camera);
@@ -3514,6 +3520,53 @@ export default function Viewport(props: Props) {
     },
     fit: () => fit(),
     fitSoon: () => void (st.current.fitNext = true),
+    showLineup: (what) => {
+      const T = t.current;
+      if (!T) return;
+      for (const g of [...T.lineup.children]) freeGroup(g);
+      const s = live.current.scene;
+      if (st.current.stayLabel.length) {
+        st.current.stayLabel = [];
+        syncLabels();
+      }
+      frameWatch.current?.invalidate();
+      if (!what || !s) return;
+      const one = (id: number): Sel => (s.instances.some((i) => i.id === id) ? { ...EMPTY, instances: [id] } : { ...EMPTY, groups: [id] });
+      // the sharp edges of an object's surface, or its lines when it has none
+      const outline = (sel: Sel, pos: number[]) => {
+        if (!pos.length || pos.length > 900_000) return selectionLines(sel);
+        const surface = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+        const edges = new THREE.EdgesGeometry(surface, 25);
+        const out = Array.from(edges.getAttribute("position").array);
+        surface.dispose();
+        edges.dispose();
+        return out;
+      };
+      if (what.stay != null) {
+        const sel = one(what.stay);
+        const pos = trianglesOf(ownersOf(sel));
+        const sl = outline(sel, pos);
+        if (sl.length) {
+          T.lineup.add(wideLines(sl, 0x1d1e24, 2.5));
+          const c = new THREE.Box3().setFromArray(pos.length && pos.length <= 900_000 ? pos : sl);
+          st.current.stayLabel = [{ key: "stay", p: c.getCenter(new THREE.Vector3()).setZ(c.min.z), text: what.label, live: true }];
+          syncLabels();
+        }
+      }
+      for (const { id, by } of what.steps ?? []) {
+        const sel = one(id);
+        const g = new THREE.Group();
+        const pos = trianglesOf(ownersOf(sel));
+        if (pos.length) g.add(overlayMesh(pos, 0.3));
+        const sl = outline(sel, pos);
+        if (sl.length) g.add(lines(sl, ACCENT, false));
+        g.position.set(...by);
+        T.lineup.add(g);
+      }
+    },
+    pickOne: (ask) => {
+      st.current.pickOne = ask;
+    },
     /** the box round what `sel` picks (world metres), or null when it has no geometry: the Model panel's Transform */
     selectionBox: (sel: Sel) => {
       // asked while the first scene is being drawn: this window doesn't have it yet
@@ -5099,6 +5152,13 @@ export default function Viewport(props: Props) {
     };
 
     const downSelect = async ({ e, L, sel, E }: DownArgs) => {
+      const ask = st.current.pickOne;
+      if (ask) {
+        st.current.pickOne = null;
+        const h = pick(e);
+        const id = h ? entityOf(h).id : null;
+        return ask.done(id != null && ask.ids.includes(id) ? id : null);
+      }
       const he = pickEdge(e);
       // a guide line is picked like an edge: Delete then removes just it (#732). Geometry wins where they overlap.
       const hg = he == null && clicks.current < 2 ? guideAt(E, e) : null;
@@ -6275,6 +6335,11 @@ export default function Viewport(props: Props) {
           if (op.t === "move") live.current.onMeasure(tl(op.copy ? "menu.copy" : "vp.m.distance"), fmt(op.delta.length()));
         }
         return;
+      }
+      if (e.key === "Escape" && st.current.pickOne) {
+        const ask = st.current.pickOne;
+        st.current.pickOne = null;
+        return ask.done(null);
       }
       if (e.key === "Escape" && st.current.solidPick) {
         st.current.solidPick = null;

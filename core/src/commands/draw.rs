@@ -28,8 +28,37 @@ impl Engine {
             },
             _ => None,
         };
+        let plan = match &cmd {
+            Command::Align { ids, axis, to, stay, .. } => Some(crate::lineup::align(&self.model, &self.open_path, ids, *axis, *to, *stay)?),
+            Command::DropToGround { ids, together, .. } => Some(crate::lineup::ground(&self.model, &self.open_path, ids, *together)?),
+            _ => None,
+        };
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
+            Command::Align { dry_run, .. } | Command::DropToGround { dry_run, .. } => {
+                let plan = plan.expect("worked out above");
+                let mut out = json!({"moved": plan.steps.len()});
+                if !plan.locked.is_empty() {
+                    out["locked"] = json!(plan.locked);
+                }
+                if dry_run {
+                    out["steps"] = plan.steps.iter().map(|(id, by)| json!({"id": id, "by": by.to_array()})).collect();
+                }
+                if dry_run || plan.steps.is_empty() {
+                    out["unchanged"] = json!(true);
+                    return Ok(out);
+                }
+                let into = shown.inverse();
+                m.keep_closed(|m| {
+                    let ids: Vec<Id> = plan.steps.iter().map(|s| s.0).collect();
+                    let cuts = m.cuts_before(&ids);
+                    for (id, by) in &plan.steps {
+                        m.translate(&[*id], into.transform_vector3(*by))?;
+                    }
+                    let left = m.recut_after(&cuts)?;
+                    Ok(holes_left(out, left))
+                })?
+            }
             Command::Scad { source, overrides } => {
                 let run = crate::scad::run(&source, &overrides)?;
                 let gid = crate::csg::to_group(m, &run.polys, "OpenSCAD")?;

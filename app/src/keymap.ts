@@ -189,6 +189,7 @@ export const MENU_COMMANDS: CommandDef[] = [
   c("edit.shrinksel", "Shrink selection", "Edit", "Mod+-"),
   c("edit.delete", "Delete", "Edit", "Delete"),
   c("edit.makecomponent", "Make Component", "Edit", "G"),
+  c("edit.ground", "Drop to the ground", "Edit", "End"),
   c("edit.unhide", "Unhide all", "Edit", "Mod+Shift+H"),
   c("edit.clearguides", "Clear guides", "Edit"),
   c("view.fit", "Zoom Extents", "Camera", "Shift+Z"),

@@ -29,7 +29,7 @@ const REPLACES = /^(new|open|restore_backup|insert_file|replace_component_file|a
 const WRITES_FILES = new Set(["anim_export"]);
 /** Commands that look only when asked to (a dry run, a preview, reading a plugin's data). */
 const looksWhen = (cmd: Cmd): boolean =>
-  (["fix_model", "decimate"].includes(String(cmd.cmd)) && cmd.dry_run === true) ||
+  (["align", "drop_to_ground", "fix_model", "decimate"].includes(String(cmd.cmd)) && cmd.dry_run === true) ||
   (["sheet_trim", "sheet_extend", "viewport_look"].includes(String(cmd.cmd)) && cmd.preview === true) ||
   (cmd.cmd === "plugin_data" && (cmd.value === undefined || cmd.value === null));
 

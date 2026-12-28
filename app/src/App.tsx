@@ -98,6 +98,7 @@ import { AssemblyOptions } from "./assemblyui";
 import { PRESET_NAME_KEY, STYLE_KEY, STYLE_PRESETS, chosenStyle, presetOf, readChosenStyle, startingStyles, styleForModel } from "./styledefaults";
 import { aiHere, AiPanel } from "./aipanel";
 import { groupCommand } from "./holes";
+import { groundCommand, lineupIds } from "./lineup";
 import { ShapesPanel } from "./shapespanel";
 import { panelTabs, readSideTab, shownTab, SIDE_TAB_KEY, stepTab, type SideTab } from "./sidetabs";
 import { useLook } from "./uselook";
@@ -1418,6 +1419,15 @@ function ModelingApp() {
     setSel(EMPTY);
   };
 
+  /** End (#1023): each picked group and component down to the ground, or up to it */
+  const dropToGround = async () => {
+    const ids = lineupIds(sel);
+    if (!ids.length) return;
+    const r = await run(groundCommand(ids));
+    const locked = (r.locked as number[] | undefined)?.length ?? 0;
+    if (r.ok && locked) say(tr("lineup.locked").replace("{n}", () => String(locked)));
+  };
+
   // ⌘V: a copy of the clipboard, selected, with Move ready to place it.
   // ⇧⌘V (Paste in Place): the copy stays exactly where the original was,
   // inside whatever group is open now.
@@ -1668,6 +1678,7 @@ function ModelingApp() {
       { id: "edit.shrinksel", label: tr("menu.shrinkSel"), hint: tr("menu.edit"), run: () => void growSelection(true) },
       { id: "edit.delete", label: tr("menu.delete"), hint: hn("menu.edit", "palette.d.selection"), run: () => void deleteSelection() },
       { id: "edit.makecomponent", label: tr("palette.makeComponent"), hint: hn("menu.edit", "palette.d.selFacesGroups"), run: () => void makeComponent() },
+      { id: "edit.ground", label: tr("lineup.ground"), hint: tr("menu.edit"), run: () => void dropToGround() },
       { id: "edit.unhide", label: tr("menu.unhide"), hint: tr("menu.edit"), run: () => void run({ cmd: "unhide" }) },
       { label: tr("menu.resetAxes"), hint: tr("palette.d.resetAxes"), run: () => void run({ cmd: "set_axes", reset: true }) },
       {
@@ -1818,6 +1829,7 @@ function ModelingApp() {
       group: () => void groupSelection(),
       component: () => void makeComponent(),
       explode: () => void explodeSelection(),
+      ground: () => void dropToGround(),
       hide: () => void hideSelection(),
       unhide: () => void run({ cmd: "unhide" }),
       clearGuides: () => void run({ cmd: "clear_guides" }),
