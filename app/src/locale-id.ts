@@ -3774,6 +3774,8 @@ export default {
   "cm.stays": "Tidak dikirim: {list}.",
   "cm.left.hidden": "bagian tersembunyi",
   "cm.left.pictures": "gambar pada material",
+  "cm.colours": "Warna gambarnya ikut dikirim.",
+  "cm.lighten": "Buat lebih ringan…",
   "cm.left.notes": "catatan",
   "cm.left.scenes": "adegan",
   "cm.left.sheets": "lembar",

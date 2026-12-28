@@ -3774,6 +3774,8 @@ export default {
   "cm.stays": "Gönderilmeyenler: {list}.",
   "cm.left.hidden": "gizli parçalar",
   "cm.left.pictures": "malzemelerdeki resimler",
+  "cm.colours": "Resimlerin renkleri gönderilir.",
+  "cm.lighten": "Hafiflet…",
   "cm.left.notes": "notlar",
   "cm.left.scenes": "sahneler",
   "cm.left.sheets": "paftalar",

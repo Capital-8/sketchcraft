@@ -3774,6 +3774,8 @@ export default {
   "cm.stays": "不会发送：{list}。",
   "cm.left.hidden": "隐藏的部分",
   "cm.left.pictures": "材质上的图片",
+  "cm.colours": "图片的颜色会一并发送。",
+  "cm.lighten": "减轻模型…",
   "cm.left.notes": "注释",
   "cm.left.scenes": "场景",
   "cm.left.sheets": "图纸",

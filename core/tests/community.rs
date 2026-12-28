@@ -77,6 +77,80 @@ fn pictures_stay_behind_and_the_colour_goes() {
     assert_eq!(problems(&folder, &sub, &model), Vec::<String>::new());
 }
 
+/// A picture `w` x `h` as a data URL, coloured by `f(x, y)`.
+fn picture(w: u32, h: u32, f: impl Fn(u32, u32) -> [u8; 3]) -> String {
+    use base64::Engine as _;
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_fn(w, h, |x, y| image::Rgb(f(x, y))).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png.into_inner()))
+}
+
+/// One 1 x 1 m square on the ground wearing `data`, laid once across it.
+fn pictured(e: &mut Engine, data: String) -> u32 {
+    let f = ok(e, json!({"cmd": "rect", "from": [0, 0, 0], "to": [1, 1, 0]}))["face"].as_u64().unwrap() as u32;
+    ok(e, json!({"cmd": "paint", "ids": [f], "color": [1, 1, 1], "name": "Leather"}));
+    let name = e.model.faces[&f].material.clone().unwrap();
+    e.model.materials.get_mut(&name).unwrap().texture = Some(sketchcraft::model::Texture { data, width: 1., height: 1., project: None, origin: None });
+    let uv = e.model.faces[&f].outer.iter().map(|v| e.model.vertices[v].p).map(|p| [p.x as f32, p.y as f32]).collect();
+    e.model.faces.get_mut(&f).unwrap().uv = Some(sketchcraft::model::FaceUv { outer: uv, holes: vec![] });
+    f
+}
+
+#[test]
+fn a_pictures_colours_go_at_the_corners() {
+    let mut e = Engine::new();
+    // brown on the left, black on the right
+    pictured(&mut e, picture(64, 64, |x, _| if x < 32 { [150, 75, 0] } else { [0, 0, 0] }));
+    let r = pack(&mut e, json!([]));
+    let (folder, sub, model) = files(&r);
+    assert!(!model.contains("data:image"));
+    assert_eq!(problems(&folder, &sub, &model), Vec::<String>::new(), "it passes the check, packed again");
+    let m: sketchcraft::model::Model = serde_json::from_str(&model).unwrap();
+    let f = m.faces.values().next().unwrap();
+    assert_eq!(m.materials[f.material.as_ref().unwrap()].color, [1.0; 3], "nothing darkens the colours");
+    for (v, c) in f.outer.iter().zip(&f.vcol.as_ref().unwrap().outer) {
+        // sRGB 150, 75, 0 is 0.305, 0.071, 0 of the light
+        if m.vertices[v].p.x < 0.0 {
+            assert!(c[0] > 0.24 && c[0] <= 0.306 && (c[1] / c[0] - 0.232).abs() < 0.02 && c[2] == 0.0, "{c:?}");
+        } else {
+            assert!(c[0] < 0.07, "{c:?}");
+        }
+        assert_eq!(c[3], 1.0);
+    }
+    // and it is drawn brown, about as the picture is
+    let png = image::load_from_memory(&sketchcraft::community::picture(&m, 200).unwrap()).unwrap().to_rgb8();
+    assert!(png.pixels().any(|p| p[0] > 110 && p[0] < 165 && p[1] < 95 && p[2] < 40), "no brown in it");
+}
+
+#[test]
+fn a_repeating_picture_gives_its_average_and_paint_on_top_stays() {
+    let mut e = Engine::new();
+    // a fine chequer of white and black
+    let f = pictured(&mut e, picture(64, 64, |x, y| if (x + y) % 2 == 0 { [255; 3] } else { [0; 3] }));
+    ok(&mut e, json!({"cmd": "vertex_paint", "faces": [f], "color": [1, 0, 0]}));
+    let (_, _, model) = files(&pack(&mut e, json!([])));
+    let m: sketchcraft::model::Model = serde_json::from_str(&model).unwrap();
+    for c in &m.faces.values().next().unwrap().vcol.as_ref().unwrap().outer {
+        assert!((c[0] - 0.5).abs() < 0.12 && c[1] == 0.0 && c[2] == 0.0, "{c:?}");
+    }
+}
+
+#[test]
+fn too_many_faces_says_how_many_it_may_keep() {
+    let mut e = Engine::new();
+    let g = boxed(&mut e, "Seat", [0., 0., 0.]);
+    ok(&mut e, json!({"cmd": "make_component", "ids": [g], "name": "Seat"}));
+    let (&id, one) = e.model.instances.iter().next().unwrap();
+    let one = one.clone();
+    for i in 0..3400u32 {
+        e.model.instances.insert(id + 1 + i, one.clone());
+    }
+    e.model.next_id = id + 3500;
+    let r = ok(&mut e, json!({"cmd": "community_preview"}));
+    assert_eq!((&r["too_heavy"]["faces"], &r["too_heavy"]["most"]), (&json!(20_406), &json!(20_000)), "{r}");
+    assert!(no(&mut e, json!({"cmd": "community_pack", "title": "Bench", "by": "Pat", "consent": CONSENT})).contains("20406 faces"));
+}
+
 #[test]
 fn one_group_or_a_component_of_components_can_go_alone() {
     let mut e = Engine::new();
@@ -132,7 +206,7 @@ fn a_changed_submission_is_refused() {
     bad(&folder, &sub.replace("Pat", "P\u{202e}at"), &model, "doesn't describe");
     bad("../../evil", &sub, &model, "should be");
     bad(&folder, &sub, &model.replacen("Seat", "Sofa", 1), "doesn't describe");
-    bad(&folder, &sub, &" ".repeat(5 << 20), "too big");
+    bad(&folder, &sub, &" ".repeat(9 << 20), "too big");
 }
 
 #[test]

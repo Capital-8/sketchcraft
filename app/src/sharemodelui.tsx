@@ -22,7 +22,7 @@ const keptName = () => {
   }
 };
 
-export function ShareModelDialog({ units, picked, onClose, onToast }: { units: string; /** the groups and components selected */ picked: number[]; onClose: () => void; onToast: (text: string, bad?: boolean) => void }) {
+export function ShareModelDialog({ units, picked, onClose, onToast, onLighten }: { units: string; /** the groups and components selected */ picked: number[]; onClose: () => void; onToast: (text: string, bad?: boolean) => void; /** it is too heavy: simplify these (none: the whole model) to about `keep` triangles, then come back */ onLighten: (ids: number[], keep: number) => void }) {
   const { t } = useLocale();
   const [step, setStep] = useState<Step>("form");
   const [only, setOnly] = useState(picked.length > 0);
@@ -35,6 +35,8 @@ export function ShareModelDialog({ units, picked, onClose, onToast }: { units: s
   const [login, setLogin] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");
+  /** too heavy to share: the triangles it may keep */
+  const [keep, setKeep] = useState<number | null>(null);
   /** which sign-in is the one wanted now (a new one, Back and closing call the last off) */
   const turn = useRef(0);
   const open = useRef(true);
@@ -52,10 +54,13 @@ export function ShareModelDialog({ units, picked, onClose, onToast }: { units: s
   useEffect(() => {
     let live = true;
     setLook(null);
+    setKeep(null);
     void previewShare(ids).then((p) => {
       if (!live) return;
-      if ("error" in p) setErr(p.error);
-      else setLook(p);
+      if ("error" in p) {
+        setErr(p.error);
+        setKeep("keep" in p ? p.keep : null);
+      } else setLook(p);
     });
     return () => {
       live = false;
@@ -124,6 +129,11 @@ export function ShareModelDialog({ units, picked, onClose, onToast }: { units: s
       {err && (
         <div className="share-err" role="alert" data-testid="share-error">
           {err}
+          {keep != null && step === "form" && (
+            <button className="btn small" data-testid="share-lighten" onClick={() => onLighten(ids, keep)}>
+              {t("cm.lighten")}
+            </button>
+          )}
         </div>
       )}
       {step === "form" && (
@@ -159,6 +169,7 @@ export function ShareModelDialog({ units, picked, onClose, onToast }: { units: s
             <p className="muted small" data-testid="share-numbers">
               {t("cm.numbers").replace("{size}", () => sizeText(look.size, units)).replace("{faces}", () => look.faces.toLocaleString())}
               {look.left.length > 0 && <> {t("cm.stays").replace("{list}", () => look.left.map(([k, n]) => `${t(`cm.left.${k}`)} (${n})`).join(", "))}</>}
+              {look.left.some(([k]) => k === "pictures") && <> {t("cm.colours")}</>}
             </p>
           )}
           {look && look.names.length > 0 && (

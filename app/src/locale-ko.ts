@@ -3774,6 +3774,8 @@ export default {
   "cm.stays": "보내지 않음: {list}.",
   "cm.left.hidden": "숨긴 부분",
   "cm.left.pictures": "재질의 이미지",
+  "cm.colours": "이미지의 색상은 전송됩니다.",
+  "cm.lighten": "더 가볍게 만들기…",
   "cm.left.notes": "메모",
   "cm.left.scenes": "장면",
   "cm.left.sheets": "시트",
