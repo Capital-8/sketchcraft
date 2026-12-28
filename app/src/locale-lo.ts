@@ -3788,6 +3788,8 @@ export default {
   "cm.stays": "ບໍ່ສົ່ງ: {list}.",
   "cm.left.hidden": "ສ່ວນທີ່ເຊື່ອງໄວ້",
   "cm.left.pictures": "ຮູບເທິງວັດສະດຸ",
+  "cm.colours": "ສີຂອງຮູບຈະຖືກສົ່ງໄປນຳ.",
+  "cm.lighten": "ເຮັດໃຫ້ເບົາລົງ…",
   "cm.left.notes": "ບັນທຶກ",
   "cm.left.scenes": "ສາກ",
   "cm.left.sheets": "ແຜ່ນງານ",

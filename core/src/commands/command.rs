@@ -769,12 +769,12 @@ pub enum Command {
     ExportGltf { path: String, #[serde(default)] only: Vec<Id> },
     /// FBX (.fbx): binary 7.4 by default (`binary` false writes ASCII); a model per group and placement, UVs, materials, textures beside it.
     ExportFbx { path: String, #[serde(default)] binary: Option<bool> },
-    /// Binary STL for 3D printing; `scale` 1000 gives millimeters.
-    ExportStl { path: String, #[serde(default = "one")] scale: f64 },
+    /// Binary STL for 3D printing; `scale` 1000 gives millimeters. `only`: just these groups, placed components and faces.
+    ExportStl { path: String, #[serde(default = "one")] scale: f64, #[serde(default)] only: Vec<Id> },
     /// 3MF (.3mf) for slicers: one object per group and placed component. `units`: millimeter (default), centimeter,
-    /// meter, inch, foot, micron, or "model" for the model's own units.
+    /// meter, inch, foot, micron, or "model" for the model's own units. `only` as in `export_stl`.
     #[serde(rename = "export_3mf")]
-    Export3mf { path: String, #[serde(default)] units: Option<String> },
+    Export3mf { path: String, #[serde(default)] units: Option<String>, #[serde(default)] only: Vec<Id> },
     /// Animation through saved views (or a turntable): `path` .mp4/.mov
     /// (needs ffmpeg) or a folder for PNG frames. Render options apply.
     Animate {

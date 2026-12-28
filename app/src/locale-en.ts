@@ -3788,6 +3788,8 @@ export default {
   "cm.stays": "Not sent: {list}.",
   "cm.left.hidden": "hidden parts",
   "cm.left.pictures": "pictures on materials",
+  "cm.colours": "The colours of the pictures are sent.",
+  "cm.lighten": "Make it lighter…",
   "cm.left.notes": "notes",
   "cm.left.scenes": "scenes",
   "cm.left.sheets": "sheets",

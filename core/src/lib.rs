@@ -29,6 +29,7 @@ pub mod commands;
 pub mod community;
 #[cfg(not(any(target_family = "wasm", target_os = "android")))]
 pub mod community_send;
+mod cornerbake;
 pub mod components;
 mod contact;
 pub mod deadline;

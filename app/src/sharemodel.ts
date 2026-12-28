@@ -33,10 +33,18 @@ export interface Preview {
   left: [(typeof LEFT_KINDS)[number], number][];
 }
 
+/** Too much to share: about how many triangles it may keep, a little under the limit so that Simplify lands inside it. */
+export interface TooHeavy {
+  error: string;
+  keep: number;
+}
+
 /** The model (or these groups and components of it) as it would be sent, or why it can't be. */
-export async function previewShare(ids: number[]): Promise<Preview | { error: string }> {
+export async function previewShare(ids: number[]): Promise<Preview | TooHeavy | { error: string }> {
   const r = await exec({ cmd: "community_preview", ids });
   if (!r.ok) return { error: String(r.error ?? "") };
+  const heavy = r.too_heavy as { most: number; why: string } | undefined;
+  if (heavy) return { error: heavy.why, keep: Math.floor(heavy.most * 0.95) };
   const left = (r.left_out ?? {}) as Record<string, number>;
   return { picture: String(r.picture), faces: Number(r.faces), size: r.size as number[], consent: String(r.consent), sha256: String(r.sha256), names: (r.names ?? []) as string[], left: LEFT_KINDS.filter((k) => left[k] > 0).map((k) => [k, left[k]]) };
 }

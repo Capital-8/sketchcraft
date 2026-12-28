@@ -7,17 +7,24 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Print just one part.** With something selected, STL and 3MF export ask whether you want only that or the whole model.
+  (Refs #1019)
 - **Native Windows ARM64 builds.** An installer, portable ZIP and command-line build for Windows on Arm.
 - **Reports and ideas in Help › About.** The people who reported problems and suggested things are thanked there by name,
   beside those who wrote code.
 
 ### Changed
+- **A model you share keeps its colours.** Pictures on materials still stay behind, but the colours they show now go with
+  the model, so a leather chair arrives brown and not white. (Refs #1012)
+- **Too heavy to share? Make it lighter from there.** The Share window now opens Simplify set to the right amount and comes
+  back when it is done. A shared model may be 8 MB, twice as much as before. Thanks to Praveenduddu. (Refs #1012)
 - **The Outliner goes to what you pick.** Click a group or component in the model and the Outliner opens the groups around it
   and scrolls to its row. Thanks to needbrew. (#1011)
 
 ### Fixed
 - **Simplify after opening a heavy file.** The window that offers to simplify it could open with nothing to work on, show an
   error and say "Counting triangles…" for good. It now always works on the model you opened. Thanks to Praveenduddu. (#1012)
+- **Painted corners in quick pictures.** Colours painted on corners came out darker there than in the view.
 
 ## [0.3.28] - 2026-12-27
 

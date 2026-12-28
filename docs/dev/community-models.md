@@ -14,12 +14,17 @@ Code: `core/src/community.rs` (pack, check), `core/src/community_send.rs` (GitHu
 only answer; they send nothing, and plugins and agents can't run them. The answer is one folder with two files:
 
 - `model.sketchcraft`: built from a short list of what a part needs (shape, curves, names of groups and materials, plain
-  colours and finish, components). Everything else stays behind: pictures, hidden things, scenes, sheets, notes, scans, map
+  colours, colours at corners, finish, components). Everything else stays behind: pictures, hidden things, scenes, sheets, notes, scans, map
   location, scripts, plugin data, tags. A field added to `Model` later stays out until `plain` is taught it.
 - `submission.json`: title, description, the name to credit, the licence (CC0-1.0), **the exact words the person agreed
   to** (`CONSENT`), and the model's fingerprint, size and faces.
 
-Limits: 20,000 faces, 4 MB, 1 mm to 200 m.
+A picture stays behind but its colours go: each face that wears one gets the colours it shows, at its corners
+(`Face::vcol`, `core/src/cornerbake.rs`), over a white material. A finely divided mesh keeps its look, a big plain face gets
+about the picture's average. No new kind of data: corner colours were always sent.
+
+Limits: 20,000 faces, 8 MB, 1 mm to 200 m. Past them `community_preview` answers `too_heavy {faces, most, why}`, and the
+window's **Make it lighter…** opens Simplify set to land under the limit, then comes back.
 
 ## How it is sent
 

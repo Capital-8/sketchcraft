@@ -3789,6 +3789,8 @@ export default {
   "cm.stays": "Não enviado: {list}.",
   "cm.left.hidden": "partes ocultas",
   "cm.left.pictures": "imagens nos materiais",
+  "cm.colours": "As cores das imagens são enviadas.",
+  "cm.lighten": "Deixar mais leve…",
   "cm.left.notes": "notas",
   "cm.left.scenes": "cenas",
   "cm.left.sheets": "folhas",

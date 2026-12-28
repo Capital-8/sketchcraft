@@ -422,6 +422,8 @@ function ModelingApp() {
   const [showRoundCorner, setShowRoundCorner] = useState(false);
   // what the Simplify window works on, kept apart from the selection: opening a file clears that right after it asks for the window (#1012)
   const [simplifying, setSimplifying] = useState<Sel | null>(null);
+  /** Simplify was opened from Share a model: the triangles to come down to, and what to share after */
+  const [lightening, setLightening] = useState<{ aim: number; back: Sel } | null>(null);
   const [joint, setJoint] = useState<{ kind: JointKind; boards: [number, number] } | null>(null);
   const { t: tr } = useLocale();
   // the latest wording, for callbacks that must keep their identity
@@ -899,7 +901,7 @@ function ModelingApp() {
   const [importReport, setImportReport] = useState<NamedReport | null>(null);
   // a LayOut document opened: show its pages in the Layout workspace (the workspace switch itself is set up below)
   const openLayoutRef = useRef<() => void>(() => {});
-  const { file, importFile, dropFiles, runTemplate, openExample, openPath } = useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, doc: docFile, setSel, onReport: setImportReport, onHeavy: (id) => { const heavy = { ...EMPTY, instances: [id] }; setSel(heavy); setSimplifying(heavy); }, onLayout: () => openLayoutRef.current() });
+  const { file, importFile, dropFiles, runTemplate, openExample, openPath } = useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, doc: docFile, sel, setSel, onReport: setImportReport, onHeavy: (id) => { const heavy = { ...EMPTY, instances: [id] }; setSel(heavy); setSimplifying(heavy); }, onLayout: () => openLayoutRef.current() });
 
   const [change, setChange] = useState<FileChange | null>(null);
   const [watch] = useState(() => fileWatch(docFile, () => !inWasm && !onMobileApp && !currentRoom() && !document.hidden, exec, setChange));
@@ -1064,6 +1066,16 @@ function ModelingApp() {
   // Round corner: edges or faces picked, then radius, segments and mode
   const askRoundCorner = () => (canRound(sel) ? setShowRoundCorner(true) : say(tr("round.pick"), true));
   // Simplify: cut the triangles of the picked groups, components or faces (#32)
+  // Too heavy to share: Simplify opens on what was to be shared, set to come down to what may be, and leads back to sharing
+  const lightenToShare = (ids: number[], aim: number) => {
+    if (!scene) return;
+    const s = selectable(scene);
+    const has = (list: { id: number }[]) => list.map((x) => x.id).filter((id) => ids.includes(id));
+    const what: Sel = ids.length ? { ...EMPTY, groups: has(s.groups), instances: has(s.instances) } : { faces: s.faces.filter((f) => f.group == null).map((f) => f.id), edges: [], groups: s.groups.map((g) => g.id), instances: s.instances.map((i) => i.id) };
+    setShowShareModel(false);
+    setLightening({ aim, back: ids.length ? what : EMPTY });
+    setSimplifying(what);
+  };
   const askSimplify = () => (canSimplify(sel) ? setSimplifying(sel) : say(tr("simplify.pick"), true));
   // Railing and Profile sweep (#30): along the picked edges, with the settings in the Arch panel; each keeps its settings
   const askRailing = async () => {
@@ -3070,7 +3082,7 @@ function ModelingApp() {
             }}
           />
         )}
-        {showShareModel && scene && <ShareModelDialog units={scene.units || "m"} picked={[...sel.groups, ...sel.instances]} onClose={() => setShowShareModel(false)} onToast={say} />}
+        {showShareModel && scene && <ShareModelDialog units={scene.units || "m"} picked={[...sel.groups, ...sel.instances]} onClose={() => setShowShareModel(false)} onToast={say} onLighten={lightenToShare} />}
         {showPlugins && <PluginsDialog start={pluginsTab} list={plugins} reload={reloadPlugins} onClose={() => setShowPlugins(false)} onToast={say} commandsOf={(p) => livePlugins.find((x) => x.id === p.id)?.commands ?? p.commands} />}
         {pluginShown && (
           <ErrorBoundary onError={() => setPluginShown(null)} fallback={() => null}>
@@ -3157,7 +3169,14 @@ function ModelingApp() {
             onClose={() => setJoint(null)}
           />
         )}
-        {simplifying && <SimplifyDialog sel={simplifying} run={run} look={pictureOf} onSay={say} onDone={() => setSel(EMPTY)} onClose={() => setSimplifying(null)} />}
+        {simplifying && <SimplifyDialog sel={simplifying} run={run} look={pictureOf} onSay={say} aim={lightening?.aim} onDone={() => setSel(EMPTY)} onClose={() => {
+          setSimplifying(null);
+          if (!lightening) return;
+          // back to sharing, on what it was opened on
+          setSel(lightening.back);
+          setLightening(null);
+          setShowShareModel(true);
+        }} />}
         {showRoundCorner && <RoundCornerDialog sel={sel} units={scene?.units || "m"} run={run} onSay={say} onDone={() => setSel(EMPTY)} onClose={() => setShowRoundCorner(false)} />}
         {showCutPlan && <CutPlanDialog sel={sel} units={scene?.units || "m"} run={run} onSay={say} onClose={() => setShowCutPlan(false)} />}
         {showPrintCheck && (
