@@ -443,8 +443,6 @@ fn takes_the_result(cmd: &Command) -> bool {
             | Command::ExportPdf { .. }
             | Command::ExportIfc { .. }
             | Command::ExportDwg { .. }
-            | Command::CommunityPreview { .. }
-            | Command::CommunityPack { .. }
             | Command::Render { .. }
             | Command::RenderBlender { .. }
             | Command::Photoreal { .. }

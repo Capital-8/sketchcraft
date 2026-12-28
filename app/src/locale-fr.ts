@@ -266,6 +266,7 @@ export default {
   "hole.hole": "Trou",
   "hole.hint": "Choisissez une forme, puis cliquez où elle coupe. Sur une face, elle s’y enfonce.",
   "hole.cut": "Grouper et découper les trous",
+  "hole.leftOut": "Trous laissés de côté car ils ne sont pas encore découpés : {n}.",
   "hole.madeOf": "Fait de {n} formes. Dégroupez pour les déplacer ou les modifier.",
   "hole.ungroup": "Dégrouper",
   "hole.edited": "Il a été modifié à la main après la découpe : il reste tel quel et ses formes ne reviennent pas.",

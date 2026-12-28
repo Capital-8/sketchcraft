@@ -346,3 +346,28 @@ fn a_damaged_file_whose_shapes_share_corners_is_no_crash() {
     let r = e.exec_json(&json!({"cmd": "cut_holes", "ids": [a, b]}).to_string());
     assert!(!r["error"].as_str().unwrap_or_default().contains("bug"), "{r}");
 }
+
+#[test]
+fn a_plate_with_many_round_holes_is_cut() {
+    let mut e = Engine::new();
+    let mut ids = vec![shape(&mut e, "box", [0.0, 0.0, 0.0], 0.06, 0.05, 0.004, false)];
+    for i in 0..20 {
+        let at = [-0.024 + 0.012 * (i % 5) as f64, -0.018 + 0.012 * (i / 5) as f64, -0.001];
+        ids.push(ok(&mut e, json!({"cmd": "shape", "shape": "cylinder", "at": at, "width": 0.006, "height": 0.006, "sides": 128, "hole": true}))["group"].as_u64().unwrap());
+    }
+    ok(&mut e, json!({"cmd": "cut_holes", "ids": ids}));
+}
+
+#[test]
+fn what_is_shared_is_what_was_looked_at() {
+    let mut e = Engine::new();
+    let a = shape(&mut e, "box", [0.0, 0.0, 0.0], 0.06, 0.04, 0.008, false) as u32;
+    let b = shape(&mut e, "cylinder", [0.0, 0.0, 0.0], 0.016, 0.0, 0.014, true) as u32;
+    let send = |e: &Engine, ids: &[u32]| sketchcraft::community::submission(&e.model, ids, "Plate", "", "Pat", sketchcraft::community::CONSENT);
+    for ids in [vec![], vec![a], vec![a, b]] {
+        let look = ok(&mut e, json!({"cmd": "community_preview", "ids": ids}));
+        let sent = send(&e, &ids).unwrap();
+        assert_eq!((&look["sha256"], &sent["faces"]), (&sent["sha256"], &json!(6)), "{ids:?}");
+    }
+    assert!(send(&e, &[b]).unwrap_err().to_string().contains("only holes"));
+}

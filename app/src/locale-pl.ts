@@ -266,6 +266,7 @@ export default {
   "hole.hole": "Otwór",
   "hole.hint": "Wybierz kształt i kliknij, gdzie ma ciąć. Na ścianie wchodzi w głąb.",
   "hole.cut": "Zgrupuj i wytnij otwory",
+  "hole.leftOut": "Otwory pominięte, bo nie zostały jeszcze wycięte: {n}.",
   "hole.madeOf": "Złożone z {n} kształtów. Rozgrupuj, aby je przesunąć lub zmienić.",
   "hole.ungroup": "Rozgrupuj",
   "hole.edited": "Po wycięciu zmieniono to ręcznie, więc zostaje bez zmian, a kształty nie wracają.",

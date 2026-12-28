@@ -266,6 +266,7 @@ export default {
   "hole.hole": "孔",
   "hole.hint": "选择一个形状，然后点击要切割的位置。点在面上时，它会切入该面。",
   "hole.cut": "组合并切出孔",
+  "hole.leftOut": "因尚未切出而未包含的孔：{n}。",
   "hole.madeOf": "由 {n} 个形状组成。取消组合即可移动或修改它们。",
   "hole.ungroup": "取消组合",
   "hole.edited": "切割后被手动修改过，因此保持现状，原来的形状不会恢复。",

@@ -266,6 +266,7 @@ export default {
   "hole.hole": "Delik",
   "hole.hint": "Bir şekil seçin, sonra keseceği yere tıklayın. Bir yüzeyde içine girer.",
   "hole.cut": "Grupla ve delikleri kes",
+  "hole.leftOut": "Henüz kesilmediği için dışarıda bırakılan delikler: {n}.",
   "hole.madeOf": "{n} şekilden oluşuyor. Taşımak ya da değiştirmek için grubu çözün.",
   "hole.ungroup": "Grubu çöz",
   "hole.edited": "Kesildikten sonra elle değiştirildiği için olduğu gibi kalır, şekilleri geri gelmez.",

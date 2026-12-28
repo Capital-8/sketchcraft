@@ -147,6 +147,18 @@ try {
   check('only the selected groups go', (await asked('community_submit')).at(-1).args.ids.length === 2);
   await page.keyboard.press('Escape');
 
+  // a hole that is not cut yet stays behind, and it says so (#1021)
+  await run({ cmd: 'new' });
+  await run({ cmd: 'shape', shape: 'box', at: [0, 0, 0], width: 1 });
+  await run({ cmd: 'shape', shape: 'cylinder', at: [0, 0, 0.5], width: 0.4, height: 1, hole: true });
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('Escape');
+  await wait(400);
+  await openIt();
+  await $('share-picture').waitFor();
+  check('a hole is not shared, and that is told', /\b6 faces/.test(await $('share-numbers').innerText()) && /not cut yet: 1\./.test(await $('share-numbers').innerText()), await $('share-numbers').innerText());
+  await page.keyboard.press('Escape');
+
   // too heavy: Simplify opens from here set to land under the limit, and leads back
   await run({ cmd: 'new' });
   const n = 160;

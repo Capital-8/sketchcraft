@@ -266,6 +266,7 @@ export default {
   "hole.hole": "Lubang",
   "hole.hint": "Pilih bentuk, lalu klik tempat memotong. Pada sebuah muka, bentuk masuk ke dalamnya.",
   "hole.cut": "Kelompokkan dan potong lubang",
+  "hole.leftOut": "Lubang yang tidak disertakan karena belum dipotong: {n}.",
   "hole.madeOf": "Terdiri dari {n} bentuk. Pisahkan untuk memindahkan atau mengubahnya.",
   "hole.ungroup": "Pisahkan",
   "hole.edited": "Sudah diubah dengan tangan setelah dipotong, jadi tetap seperti ini dan bentuk asalnya tidak kembali.",

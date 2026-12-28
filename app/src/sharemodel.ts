@@ -31,6 +31,8 @@ export interface Preview {
   /** every name in it: they are published with it */
   names: string[];
   left: [(typeof LEFT_KINDS)[number], number][];
+  /** holes not cut yet: they are not sent */
+  holes: number;
 }
 
 /** Too much to share: about how many triangles it may keep, a little under the limit so that Simplify lands inside it. */
@@ -46,7 +48,7 @@ export async function previewShare(ids: number[]): Promise<Preview | TooHeavy | 
   const heavy = r.too_heavy as { most: number; why: string } | undefined;
   if (heavy) return { error: heavy.why, keep: Math.floor(heavy.most * 0.95) };
   const left = (r.left_out ?? {}) as Record<string, number>;
-  return { picture: String(r.picture), faces: Number(r.faces), size: r.size as number[], consent: String(r.consent), sha256: String(r.sha256), names: (r.names ?? []) as string[], left: LEFT_KINDS.filter((k) => left[k] > 0).map((k) => [k, left[k]]) };
+  return { picture: String(r.picture), faces: Number(r.faces), size: r.size as number[], consent: String(r.consent), sha256: String(r.sha256), names: (r.names ?? []) as string[], left: LEFT_KINDS.filter((k) => left[k] > 0).map((k) => [k, left[k]]), holes: Number(r.holes_left_out ?? 0) };
 }
 
 interface Started {

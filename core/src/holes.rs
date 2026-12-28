@@ -208,8 +208,9 @@ impl Model {
     }
 
     /// Join the solids among `ids` and cut the holes out of them, as one group that remembers them all. Only holes
-    /// picked: the one solid they go through is found.
-    pub(crate) fn cut_holes(&mut self, ids: &[Id], name: Option<String>) -> Result<(Id, usize)> {
+    /// picked: the one solid they go through is found. `roomy`: a person's own call, which may be more detailed than an
+    /// agent's.
+    pub(crate) fn cut_holes(&mut self, ids: &[Id], name: Option<String>, roomy: bool) -> Result<(Id, usize)> {
         let ids: Vec<Id> = ids.iter().copied().collect::<BTreeSet<Id>>().into_iter().collect();
         if let Some(id) = ids.iter().find(|id| !self.groups.contains_key(id)) {
             bail!("{id} is not a group: only groups can be cut");
@@ -245,7 +246,7 @@ impl Model {
         }
         let shapes = self.remember(&all)?;
         let old = self.groups[&solids[0]].clone();
-        let made = self.cut_out(&parts, solids.len(), name.as_deref().unwrap_or(&old.name))?;
+        let made = self.cut_out(&parts, solids.len(), name.as_deref().unwrap_or(&old.name), roomy)?;
         self.delete(&all)?;
         let g = self.groups.get_mut(&made).unwrap();
         (g.parent, g.tag) = (parent, old.tag);
@@ -260,7 +261,7 @@ impl Model {
     /// The solid tools take points a few hundredths of a millimetre apart as one, which suits a building and not a part
     /// for a 3D printer: the thin pieces a round cutter makes there fall together and leave gaps. So the work is done
     /// enlarged, and if the result still isn't closed, once more at other sizes, where the pieces fall differently.
-    fn cut_out(&mut self, parts: &[Vec<csg::Poly>], solids: usize, name: &str) -> Result<Id> {
+    fn cut_out(&mut self, parts: &[Vec<csg::Poly>], solids: usize, name: &str, roomy: bool) -> Result<Id> {
         let (lo, hi) = parts.iter().flatten().flat_map(|p| &p.pts).fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
         let middle = (lo + hi) / 2.0;
         let fit = (8.0 / (hi - lo).max_element().max(1e-6)).max(1.0);
@@ -269,11 +270,11 @@ impl Model {
             let sized = |p: &Vec<csg::Poly>| p.iter().filter_map(|p| csg::Poly::new(p.pts.iter().map(|&x| (x - middle) * k).collect(), p.material.clone())).collect::<Vec<_>>();
             let mut whole = sized(&parts[0]);
             for p in &parts[1..solids] {
-                whole = csg::boolean_for(self, whole, sized(p), Op::Union)?;
+                whole = csg::boolean_sized(self, whole, sized(p), Op::Union, roomy)?;
             }
             let before = csg::volume(&whole);
             for p in &parts[solids..] {
-                whole = csg::boolean_for(self, whole, sized(p), Op::Subtract)?;
+                whole = csg::boolean_sized(self, whole, sized(p), Op::Subtract, roomy)?;
             }
             let after = if whole.is_empty() { 0.0 } else { csg::volume(&whole) };
             if after <= before * 1e-9 {

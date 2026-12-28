@@ -521,9 +521,13 @@ fn boolean_local(a: Vec<Poly>, b: Vec<Poly>, op: Op, stop_at: Option<crate::cloc
 
 /// `boolean` as a call on `m` makes it: with the call's time limit, and the smaller piece budget an agent or a plugin has.
 pub(crate) fn boolean_for(m: &Model, a: Vec<Poly>, b: Vec<Poly>, op: Op) -> Result<Vec<Poly>> {
+    boolean_sized(m, a, b, op, m.effective_deadline().is_none())
+}
+
+/// The same with the piece budget told: `roomy`, a person's own call, even when it has a time limit.
+pub(crate) fn boolean_sized(m: &Model, a: Vec<Poly>, b: Vec<Poly>, op: Op, roomy: bool) -> Result<Vec<Poly>> {
     m.check_deadline()?;
-    let stop = m.effective_deadline();
-    boolean_within(a, b, op, stop, if stop.is_some() { MAX_PIECES_UNTRUSTED } else { MAX_PIECES })
+    boolean_within(a, b, op, m.effective_deadline(), if roomy { MAX_PIECES } else { MAX_PIECES_UNTRUSTED })
 }
 
 // ----- solids in the model ---------------------------------------------------
