@@ -8,9 +8,9 @@ import { usePicture, usePreviewStep, type Lost } from "./modelpreview";
 import type { Run } from "./panelkit";
 import type { Sel } from "./selection";
 import { Sheet, SheetFoot, SheetHead, SheetPicture } from "./sheet";
-import { aimFor, count, countCommand, countedTriangles, HEAVY_TRIANGLES, parsePercent, SIMPLIFY_PRESETS, simplifyCommand, simplifySummary } from "./simplify";
+import { aimFor, count, countCommand, countedTriangles, HEAVY_TRIANGLES, parsePercent, percentFor, SIMPLIFY_PRESETS, simplifyCommand, simplifySummary } from "./simplify";
 
-export function SimplifyDialog({ sel: opened, run, look, onClose, onSay, onDone, start = 10 }: { sel: Sel; run: Run; /** a picture of what is picked */ look: (sel: Sel) => string | null; onClose: () => void; onSay: (text: string, bad?: boolean) => void; onDone: () => void; start?: number }) {
+export function SimplifyDialog({ sel: opened, run, look, onClose, onSay, onDone, start = 10, aim }: { sel: Sel; run: Run; /** a picture of what is picked */ look: (sel: Sel) => string | null; onClose: () => void; onSay: (text: string, bad?: boolean) => void; onDone: () => void; start?: number; /** about how many triangles to come down to: the share is set once they are counted */ aim?: number }) {
   const { t, language } = useLocale();
   // what it was opened on, whatever is picked later
   const [sel] = useState(opened);
@@ -41,6 +41,7 @@ export function SimplifyDialog({ sel: opened, run, look, onClose, onSay, onDone,
       if (n == null) setError(r.error ?? t("simplify.err.generic"));
       else {
         setTriangles(n);
+        if (aim) setText(String(percentFor(n, aim)));
         // a very heavy one is only shown on request: each change of the share would cost seconds
         setPreview(n <= HEAVY_TRIANGLES);
       }

@@ -3774,6 +3774,8 @@ export default {
   "cm.stays": "ไม่ส่ง: {list}",
   "cm.left.hidden": "ส่วนที่ซ่อนอยู่",
   "cm.left.pictures": "รูปบนวัสดุ",
+  "cm.colours": "สีของรูปจะถูกส่งไปด้วย",
+  "cm.lighten": "ทำให้เบาลง…",
   "cm.left.notes": "บันทึก",
   "cm.left.scenes": "ฉาก",
   "cm.left.sheets": "แผ่นงาน",

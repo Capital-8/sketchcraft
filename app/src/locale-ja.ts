@@ -3774,6 +3774,8 @@ export default {
   "cm.stays": "送信しないもの: {list}。",
   "cm.left.hidden": "非表示の部分",
   "cm.left.pictures": "マテリアルの画像",
+  "cm.colours": "画像の色は送られます。",
+  "cm.lighten": "軽くする…",
   "cm.left.notes": "メモ",
   "cm.left.scenes": "シーン",
   "cm.left.sheets": "シート",

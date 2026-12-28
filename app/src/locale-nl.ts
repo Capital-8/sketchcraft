@@ -3774,6 +3774,8 @@ export default {
   "cm.stays": "Niet verzonden: {list}.",
   "cm.left.hidden": "verborgen delen",
   "cm.left.pictures": "afbeeldingen op materialen",
+  "cm.colours": "De kleuren van de afbeeldingen gaan wel mee.",
+  "cm.lighten": "Lichter maken…",
   "cm.left.notes": "notities",
   "cm.left.scenes": "scènes",
   "cm.left.sheets": "bladen",

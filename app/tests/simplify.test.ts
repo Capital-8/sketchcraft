@@ -2,7 +2,7 @@
 import { expect, it } from "vitest";
 import english from "../src/locale-en";
 import { MENUS, type MenuItem } from "../src/menumodel";
-import { aimFor, canSimplify, isHeavyImport, count, countCommand, countedTriangles, parsePercent, simplifyCommand, simplifyIds, simplifySummary } from "../src/simplify";
+import { aimFor, canSimplify, isHeavyImport, count, countCommand, countedTriangles, parsePercent, percentFor, simplifyCommand, simplifyIds, simplifySummary } from "../src/simplify";
 import { EMPTY } from "../src/selection";
 
 // the menu's module reads `window` when it loads; a bare one is enough here
@@ -63,6 +63,13 @@ it("says what happened, and what was left alone", () => {
   const left = simplifySummary({ pieces: 1, triangles_before: 10, triangles_after: 5, skipped: ["group 4 is locked"] }, t, "en");
   expect(left.text).toContain("1 left alone: group 4 is locked");
   expect(simplifySummary({ pieces: 0, skipped: [] }, t, "en").bad).toBe(true);
+});
+
+it("finds the share that lands under a number of triangles", () => {
+  expect(percentFor(146_410, 19_000)).toBe(12.9);
+  expect(aimFor(146_410, percentFor(146_410, 19_000))).toBeLessThanOrEqual(19_000);
+  expect(percentFor(100, 19_000)).toBe(100);
+  expect(percentFor(50_000_000, 19_000)).toBe(1);
 });
 
 it("is in the Tools menu and the right-click menu, and every word it uses is in English", () => {

@@ -3774,6 +3774,8 @@ export default {
   "cm.stays": "Không gửi: {list}.",
   "cm.left.hidden": "phần bị ẩn",
   "cm.left.pictures": "ảnh trên vật liệu",
+  "cm.colours": "Màu của ảnh vẫn được gửi.",
+  "cm.lighten": "Làm nhẹ bớt…",
   "cm.left.notes": "ghi chú",
   "cm.left.scenes": "cảnh",
   "cm.left.sheets": "trang giấy",
