@@ -43,7 +43,7 @@ push it in.
 
 ### Ready-made shapes
 
-**Draw › Ready-made Shapes…** opens the **Shapes** tab of the left panel: box, cylinder, sphere, cone, pyramid, wedge, half
+**Draw › Ready-made Shapes** opens the **Shapes** tab of the left panel: box, cylinder, sphere, cone, pyramid, wedge, half
 sphere and tube. Click a picture, then click where the shape goes: the ground, or a face, which it then stands on. You see
 it under the pointer first. Hold **Shift** to place several; **Esc** stops.
 

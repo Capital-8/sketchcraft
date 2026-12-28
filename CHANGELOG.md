@@ -7,6 +7,8 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Ready-made shapes.** The new Shapes tab has a box, cylinder, sphere, cone, pyramid, wedge, half sphere and tube. Click
+  one, click where it goes, and type its exact sizes in the Channel Box, now or later. (Refs #1020)
 - **Print just one part.** With something selected, STL and 3MF export ask whether you want only that or the whole model.
   (Refs #1019)
 - **Native Windows ARM64 builds.** An installer, portable ZIP and command-line build for Windows on Arm.
