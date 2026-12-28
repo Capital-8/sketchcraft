@@ -46,7 +46,7 @@ New-Item -Force 'HKLM:\Software\Classes\.skp' -Value 'OtherApp.skp' | Out-Null
 Check ([Assoc]::Default('.skp') -like '*other.exe*') 'before: the other app is the default'
 
 function Installed($kind) {
-  $key = $roots | ForEach-Object { "$_\SketchCraft.skp\shell\open\command" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+  $key = $roots | ForEach-Object { "$_\Applications\sketchcraft-app.exe\shell\open\command" } | Where-Object { Test-Path $_ } | Select-Object -First 1
   Check ($null -ne $key) "${kind}: the open command is there"
   if ($key) {
     $command = (Get-Item $key).GetValue('')
@@ -56,12 +56,12 @@ function Installed($kind) {
   $offered = [Assoc]::Offered('.skp')
   $offered | ForEach-Object { "     offered: $_" }
   Check (@($offered | Where-Object { $_ -match 'sketchcraft' }).Count -eq 1) "${kind}: Open with offers SketchCraft once"
+  "     a double-click runs: $([Assoc]::Default('.skp'))"
   Check ([Assoc]::Default('.skp') -like '*other.exe*') "${kind}: the other app is still the default"
 }
 function Gone($kind) {
-  Check (-not ($roots | Where-Object { Test-Path "$_\SketchCraft.skp" })) "${kind} uninstalled: our name is gone"
-  $left = $roots | ForEach-Object { Get-Item "$_\.skp\OpenWithProgids" -ErrorAction SilentlyContinue } | Where-Object { $_.GetValueNames() -contains 'SketchCraft.skp' }
-  Check (-not $left) "${kind} uninstalled: and so is the entry in the list"
+  Check (-not ($roots | Where-Object { Test-Path "$_\Applications\sketchcraft-app.exe" })) "${kind} uninstalled: our entry is gone"
+  Check (-not ([Assoc]::Offered('.skp') -match 'sketchcraft')) "${kind} uninstalled: Open with no longer offers it"
   Check ([Assoc]::Default('.skp') -like '*other.exe*') "${kind} uninstalled: the other app is still the default"
 }
 
