@@ -255,6 +255,7 @@ impl Engine {
                 let whole = ids.is_empty() && self.ctx.is_none();
                 let run = |m: &mut Model| if whole { m.fix_everything(&opts) } else { m.fix_model(&scope, &opts) };
                 let mut report = if dry_run { run(&mut m.clone()) } else { run(m) };
+                m.check_deadline()?;
                 report.dry_run = dry_run;
                 let mut v = serde_json::to_value(&report)?;
                 v["changes"] = json!(report.changes());
@@ -289,7 +290,9 @@ impl Engine {
             Command::LintClearance { ids, min_clearance } => crate::assembly::lint_clearance(m, &ids, min_clearance)?,
             Command::CheckSolid { ids } => {
                 let scope = m.fix_scope(&ids)?;
-                serde_json::to_value(m.solid_check(&scope))?
+                let check = m.solid_check(&scope);
+                m.check_deadline()?;
+                serde_json::to_value(check)?
             }
             Command::PrintCheck { ids, min_wall, overhang_angle, build } => {
                 let scope = m.fix_scope(&ids)?;
@@ -299,7 +302,11 @@ impl Engine {
                     overhang_deg: overhang_angle.unwrap_or(d.overhang_deg).clamp(0.0, 90.0),
                     build_mm: build,
                 };
-                serde_json::to_value(m.print_check(&scope, &opts))?
+                serde_json::to_value({
+                    let report = m.print_check(&scope, &opts);
+                    m.check_deadline()?;
+                    report
+                })?
             }
             other => unreachable!("command routed to the wrong group: {other:?}"),
         })
