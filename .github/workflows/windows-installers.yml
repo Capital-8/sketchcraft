@@ -1,0 +1,46 @@
+# Builds the Windows installers (a debug build, signed with nothing), installs each for real, and checks that Windows
+# offers SketchCraft for .skp files without making it the default, and that uninstalling leaves nothing behind.
+# Runs when what goes into the installers changes.
+name: Windows installers
+
+on:
+  pull_request:
+    paths:
+      - app/src-tauri/tauri.conf.json
+      - app/src-tauri/windows/**
+      - tools/release/check-open-with.ps1
+      - .github/workflows/windows-installers.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  open-with:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@263313d2989f864a2b8613f97277288638e7d8f8 # rust 1.99.1 (its version branch)
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+        working-directory: app
+      - name: Build the installers
+        shell: bash
+        working-directory: app
+        run: |
+          echo '{"bundle":{"createUpdaterArtifacts":false}}' > "$RUNNER_TEMP/no-updates.json"
+          npx --no-install tauri build --debug --bundles nsis,msi --config "$RUNNER_TEMP/no-updates.json" -- --locked
+      - name: Install them and ask Windows about .skp files
+        shell: pwsh
+        run: ./tools/release/check-open-with.ps1 -Bundles target/debug/bundle

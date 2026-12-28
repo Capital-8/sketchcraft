@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Open with" for SketchUp files (.skp): the .msi half. See open-with.nsh, which writes the same entries. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="TARGETDIR">
+      <Component Id="OpenWithSkp" Guid="B6C0C3E5-6D0B-4C7C-9E0B-5B1C1E7A2F43">
+        <RegistryKey Root="HKLM" Key="Software\Classes\SketchCraft.skp" ForceDeleteOnUninstall="yes">
+          <RegistryValue Type="string" Value="SketchUp model" KeyPath="yes" />
+          <RegistryValue Key="DefaultIcon" Type="string" Value="[#Path],0" />
+          <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\Classes\.skp\OpenWithProgids" Name="SketchCraft.skp" Type="string" Value="" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>
