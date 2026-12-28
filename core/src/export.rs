@@ -322,17 +322,17 @@ pub fn color_id(c: [f32; 3]) -> String {
     format!("c_{:02x}{:02x}{:02x}", (c[0] * 255.0).round() as u8, (c[1] * 255.0).round() as u8, (c[2] * 255.0).round() as u8)
 }
 
-/// What a glTF export is limited to: the named faces, the faces of the named groups (and groups inside them), and the
+/// What an export (glTF, STL, 3MF) is limited to: the named faces, the faces of the named groups (and groups inside them), and the
 /// named placed components and those placed inside the named groups.
-struct Keep {
-    all: bool,
+pub(crate) struct Keep {
+    pub(crate) all: bool,
     faces: std::collections::BTreeSet<crate::model::Id>,
     groups: std::collections::BTreeSet<crate::model::Id>,
     instances: std::collections::BTreeSet<crate::model::Id>,
 }
 
 impl Keep {
-    fn of(m: &Model, only: &[crate::model::Id]) -> Result<Keep> {
+    pub(crate) fn of(m: &Model, only: &[crate::model::Id]) -> Result<Keep> {
         let mut k = Keep { all: only.is_empty(), faces: Default::default(), groups: Default::default(), instances: Default::default() };
         if k.all {
             return Ok(k);
@@ -357,7 +357,33 @@ impl Keep {
         Ok(k)
     }
 
-    fn has(&self, f: &crate::components::WFace) -> bool {
+    /// Is what is kept closed all round? As `Model::everything_is_solid`, for only this.
+    pub(crate) fn solid(&self, m: &Model) -> bool {
+        if self.all {
+            return m.everything_is_solid();
+        }
+        // faces picked one by one: closed only if they are all of what they are in
+        let of: std::collections::BTreeSet<_> = self.faces.iter().filter_map(|id| Some(m.faces.get(id)?.group)).collect();
+        if m.faces.iter().any(|(id, f)| of.contains(&f.group) && !self.faces.contains(id) && !f.group.is_some_and(|g| self.groups.contains(&g))) {
+            return false;
+        }
+        let scope: std::collections::BTreeSet<_> = self.groups.iter().map(|g| Some(*g)).chain(of).collect();
+        if m.faces.values().any(|f| scope.contains(&f.group)) && !m.is_solid(&crate::fix::FixScope { groups: Some(scope) }) {
+            return false;
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        let mut todo: Vec<_> = self.instances.iter().filter_map(|id| Some(m.instances.get(id)?.def)).collect();
+        while let Some(id) = todo.pop() {
+            let Some(d) = m.definitions.get(&id).filter(|_| seen.insert(id)) else { continue };
+            if !d.model.faces.is_empty() && !d.model.is_solid(&crate::fix::FixScope::all()) {
+                return false;
+            }
+            todo.extend(d.model.instances.values().map(|i| i.def));
+        }
+        true
+    }
+
+    pub(crate) fn has(&self, f: &crate::components::WFace) -> bool {
         self.all || f.face.is_some_and(|x| self.faces.contains(&x)) || f.group.is_some_and(|g| self.groups.contains(&g)) || (f.face.is_none() && self.instances.contains(&f.owner))
     }
 }
@@ -914,8 +940,20 @@ pub fn write_gltf_only(m: &Model, path: &str, only: &[crate::model::Id], embedde
 
 /// Binary STL for 3D printing (meters; most slicers want mm, so pass scale 1000).
 pub fn write_stl(m: &Model, path: &str, scale: f64) -> Result<usize> {
+    write_stl_only(m, path, scale, &[])
+}
+
+/// `write_stl` for only what `only` names, as `write_glb_only`; empty: all.
+pub fn write_stl_only(m: &Model, path: &str, scale: f64, only: &[crate::model::Id]) -> Result<usize> {
+    let keep = Keep::of(m, only)?;
     // each chunk of faces becomes its own run of 50-byte records on any core; the runs are joined in order (#31)
-    let faces = m.world_faces();
+    let mut faces = m.world_faces();
+    if !keep.all {
+        faces.retain(|f| keep.has(f));
+        if faces.is_empty() {
+            anyhow::bail!("there is nothing to export: what is picked has no faces that can be seen");
+        }
+    }
     let parts: Vec<(usize, Vec<u8>)> = crate::par::map_chunks(&faces, 1024, |_, fs| {
         let mut bytes = Vec::new();
         let mut n_tris = 0usize;

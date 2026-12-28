@@ -26,7 +26,7 @@ import { isModelPath, pickOpen, pickSave } from "./files";
 import { isStagedPath } from "./androidsave";
 import { parseReport, readReportWhen, reportHeadline, shouldShow, type NamedReport } from "./importreport";
 import type { Sel } from "./selection";
-import { EMPTY } from "./selection";
+import { EMPTY, printable } from "./selection";
 import type { ViewportApi } from "./Viewport";
 
 export type FigureChoice = "person" | "beaver" | "none";
@@ -88,7 +88,7 @@ const BROWSER_ONLY = "In a browser SketchCraft opens .sketchcraft, .skp, .layout
 /** The model's name without its folder or extension (what a saved file is called after). */
 export const modelBase = (file: string | null) => (file?.split("/").pop() ?? "model").replace(/\.sketchcraft$/, "");
 
-export function useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, doc, setSel, onReport, onHeavy, onLayout }: {
+export function useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, doc, sel, setSel, onReport, onHeavy, onLayout }: {
   run: (cmd: Record<string, unknown>) => Promise<Reply>;
   say: (text: string, bad?: boolean) => void;
   refresh: () => Promise<void>;
@@ -100,6 +100,8 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
   setCurrentFile: (p: string | null, stamp?: string | null) => void;
   /** the open document's file and its stamp on disk, for saving it without writing over somebody else's newer version */
   doc: DocFile;
+  /** what is picked: a print file can hold just that */
+  sel: Sel;
   setSel: (s: Sel) => void;
   /** a SketchUp import finished: what came across and what did not */
   onReport?: (r: NamedReport) => void;
@@ -496,15 +498,22 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
         if (warning && !(await confirm(tr("skp.title"), warning, tr("skp.copy")))) return;
         if (gen !== doc.gen) return;
       }
+      // for a 3D printer: one part of the model, if one is picked
+      let only = kind === "stl" || kind === "3mf" ? printable(sel, scene?.editing != null) : [];
+      if (only.length) {
+        const which = await choose(tr("palette.exportFmt").replace("{fmt}", () => kind.toUpperCase()), "", tr("cm.picked"), tr("cm.whole"));
+        if (!which || gen !== doc.gen) return;
+        if (which === "also") only = [];
+      }
       const base = modelBase(currentFile);
       const path = await pickSave(kind === "skp" ? `${base}-copy.skp` : `${base}.${kind}`, kind, kind.toUpperCase());
       if (!path || (kind === "skp" && gen !== doc.gen)) return;
       const cmd =
         kind === "stl"
-          ? { cmd: "export_stl", path, scale: 1000 }
+          ? { cmd: "export_stl", path, scale: 1000, ...(only.length ? { only } : {}) }
           : kind === "pdf"
             ? { cmd: "export_pdf", path, width: 2400, height: 1500, camera: api.current!.camera(), title: base }
-            : { cmd: `export_${kind}`, path };
+            : { cmd: `export_${kind}`, path, ...(only.length ? { only } : {}) };
       const r = await run(cmd);
       if (!r.ok) return;
       // a 3MF that is not solid still opens in a slicer but prints badly: say so, and where to look
