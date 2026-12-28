@@ -336,8 +336,29 @@ impl Model {
                 return false;
             }
             let (olo, ohi) = self.shell_bounds(other);
-            olo.cmplt(lo).all() && ohi.cmpgt(hi).all()
+            if olo.cmplt(lo).all() && ohi.cmpgt(hi).all() {
+                return true;
+            }
+            // one that touches the outside of its solid (a round hole that just reaches a face) is a cavity too, but its
+            // box says nothing: a thing turned inside out may stand on the same ground beside it. So: is it in there?
+            let near = DVec3::splat((ohi - olo).max_element() * 1e-6);
+            (olo - near).cmple(lo).all() && (ohi + near).cmpge(hi).all() && self.shell_holds(other, (lo + hi) / 2.0)
         })
+    }
+
+    /// Is `p` inside this closed shell? By how much of the view around `p` its faces fill, all of it or none.
+    fn shell_holds(&self, shell: &[Id], p: DVec3) -> bool {
+        let mut seen = 0.0;
+        for f in shell {
+            let f = &self.faces[f];
+            let (outer, holes) = (self.pts(&f.outer), f.holes.iter().map(|h| self.pts(h)).collect::<Vec<_>>());
+            for [a, b, c] in geom::triangulate(&outer, &holes, geom::newell_raw(&outer).normalize_or_zero()) {
+                let (a, b, c) = (a - p, b - p, c - p);
+                let (la, lb, lc) = (a.length(), b.length(), c.length());
+                seen += 2.0 * a.dot(b.cross(c)).atan2(la * lb * lc + a.dot(b) * lc + b.dot(c) * la + c.dot(a) * lb);
+            }
+        }
+        seen > std::f64::consts::TAU
     }
 
     fn shell_bounds(&self, shell: &[Id]) -> (DVec3, DVec3) {

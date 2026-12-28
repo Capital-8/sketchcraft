@@ -389,3 +389,28 @@ fn a_cut_part_has_no_needless_points() {
     assert_eq!(e.model.edges.len(), 18 + 4 * 64 + 2 * 64);
     assert_eq!(e.model.faces.len(), 8 + 2 * 64);
 }
+
+#[test]
+fn a_cavity_that_touches_a_face_is_still_a_solid() {
+    let mut e = Engine::new();
+    let a = shape(&mut e, "box", [0.0, 0.0, 0.0], 40.0, 40.0, 20.0, false);
+    let h = ok(&mut e, json!({"cmd": "shape", "shape": "sphere", "at": [-15, 15, 0], "width": 3, "height": 10, "sides": 8, "hole": true}))["group"].clone();
+    ok(&mut e, json!({"cmd": "cut_holes", "ids": [a, h]}));
+    let r = ok(&mut e, json!({"cmd": "check_solid"}));
+    assert_eq!(r["solid"], true, "{r}");
+    // and a small box turned inside out beside a tall one is still found, though it stands within the bounds of both
+    let mut e = Engine::new();
+    ok(&mut e, json!({"cmd": "begin_group", "name": "L"}));
+    ok(&mut e, json!({"cmd": "polygon", "points": [[0, 0, 0], [4, 0, 0], [4, 1, 0], [1, 1, 0], [1, 4, 0], [0, 4, 0]]}));
+    let f = *e.model.faces.keys().next().unwrap();
+    ok(&mut e, json!({"cmd": "pushpull", "face": f, "distance": 3}));
+    let before: std::collections::BTreeSet<u32> = e.model.faces.keys().copied().collect();
+    ok(&mut e, json!({"cmd": "polygon", "points": [[2, 2, 0], [3, 2, 0], [3, 3, 0], [2, 3, 0]]}));
+    let f = *e.model.faces.keys().find(|k| !before.contains(k)).unwrap();
+    ok(&mut e, json!({"cmd": "pushpull", "face": f, "distance": 1}));
+    ok(&mut e, json!({"cmd": "end_group"}));
+    assert_eq!(ok(&mut e, json!({"cmd": "check_solid"}))["solid"], true);
+    let small: Vec<u32> = e.model.faces.keys().copied().filter(|k| !before.contains(k)).collect();
+    ok(&mut e, json!({"cmd": "reverse", "ids": small}));
+    assert_eq!(ok(&mut e, json!({"cmd": "check_solid"}))["inward_shells"].as_array().unwrap().len(), 1);
+}
