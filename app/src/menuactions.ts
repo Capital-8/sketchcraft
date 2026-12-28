@@ -121,7 +121,7 @@ export interface MenuCtx {
   arrange?: { locked: boolean; moved: boolean; lock: (on: boolean) => void; reset: () => void };
   // panels, layout
   workspaceTo: (id: string) => void;
-  showTab: (tab: "outliner" | "library" | "views") => void;
+  showTab: (tab: "outliner" | "shapes" | "library" | "views") => void;
   showRightPanel: () => void;
   togglePanel: (side: "left" | "right") => void;
   setLayout: (l: Layout) => void;
@@ -320,6 +320,7 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
 
   // Window
   add("win.outliner", () => c.showTab("outliner"), c.leftTabs.includes("outliner"));
+  add("win.shapes", () => c.showTab("shapes"), c.leftTabs.includes("shapes"));
   add("win.library", () => c.showTab("library"), c.leftTabs.includes("library"));
   add("win.views", () => c.showTab("views"), c.leftTabs.includes("views"));
   add("win.info", c.showRightPanel);

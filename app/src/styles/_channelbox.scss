@@ -161,6 +161,31 @@ $tween: #e8890c;
     }
   }
 
+  // a ready-made shape's sizes (#1020): the same rows as the channels under them
+  .part-settings {
+    margin: 10px 0 0;
+
+    .field:not(.check) {
+      display: grid;
+      grid-template-columns: 96px minmax(0, 1fr);
+      align-items: center;
+      gap: 0;
+      min-height: 27px;
+      margin: 0;
+      color: var(--text);
+
+      input {
+        width: 100%;
+        box-sizing: border-box;
+        height: 23px;
+        padding: 0 8px;
+        border-radius: 6px;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+    }
+  }
+
   .cb-f {
     height: 23px;
     border: 1px solid var(--line-strong);

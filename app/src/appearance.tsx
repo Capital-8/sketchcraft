@@ -12,7 +12,7 @@ import { Icons } from "./icons";
 import { iconOk, isDark, readSkin, SKINS, TOKENS, type Skin, type SkinToken } from "./skins";
 import type { Tool } from "./Viewport";
 import { toolTitle } from "./keymapstore";
-import { TOOL_INFO, WORKSPACES, type Layout, type Workspace, type WorkspaceEdits } from "./workspace";
+import { leftTabs, TOOL_INFO, WORKSPACES, type Layout, type Workspace, type WorkspaceEdits } from "./workspace";
 import { useLocale } from "./locale";
 import { Sheet, SheetClose, SheetFoot, useEscapeToClose } from "./sheet";
 
@@ -495,6 +495,7 @@ export function WorkspaceDialog({ ws, onChange, onReset, onClose }: { ws: Worksp
           {ws.id === "layout" && <option value="pages">{tr("appearance.ws.nav.pages")}</option>}
           {ws.id === "arch" && <option value="floors">{tr("appearance.ws.nav.floors")}</option>}
           <option value="outliner">{tr("appearance.ws.nav.outliner")}</option>
+          {leftTabs(ws.id).includes("shapes") && <option value="shapes">{tr("shapes.tab")}</option>}
           {ws.id !== "layout" && <option value="library">{tr("appearance.ws.nav.library")}</option>}
           <option value="views">{tr("appearance.ws.nav.views")}</option>
           <option value="off">{tr("appearance.ws.hidden")}</option>

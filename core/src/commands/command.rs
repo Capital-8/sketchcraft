@@ -2626,6 +2626,26 @@ pub enum Command {
         #[serde(default = "roof_t")]
         thickness: f64,
     },
+    /// A ready-made solid in a group of its own (#1020): box, cylinder, sphere, cone, pyramid, wedge, half_sphere or
+    /// tube, standing on `at`. `width` is the diameter of a round one; `rebuild` changes the sizes later.
+    Shape {
+        shape: String,
+        at: [f64; 3],
+        width: f64,
+        #[serde(default)]
+        depth: Option<f64>,
+        #[serde(default)]
+        height: Option<f64>,
+        #[serde(default)]
+        wall: Option<f64>,
+        #[serde(default)]
+        sides: Option<u32>,
+        #[serde(default = "up")]
+        normal: [f64; 3],
+        /// degrees about `normal`
+        #[serde(default)]
+        turn: f64,
+    },
     /// A square (or `round`) column.
     Column {
         at: [f64; 3],

@@ -31,6 +31,14 @@ export const RAIL_ICONS: Record<SideTab, () => ReactNode> = {
         <path d="M6.5 8.5v9h3.5M6.5 12h3.5M11 6.5h9" />
       </>,
     ),
+  shapes: () =>
+    svg(
+      <>
+        <rect x="3.5" y="11.5" width="9" height="9" rx=".6" />
+        <circle cx="16" cy="16" r="4.5" />
+        <path d="M12 3.5 16 9.5H8Z" />
+      </>,
+    ),
   library: () =>
     svg(
       <>

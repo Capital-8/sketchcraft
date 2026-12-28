@@ -41,6 +41,21 @@ Lines that cross a face split it; lines that meet make faces on their own.
 That's how you cut a door outline into a wall: draw it on the wall, then
 push it in.
 
+### Ready-made shapes
+
+**Draw › Ready-made Shapes…** opens the **Shapes** tab of the left panel: box, cylinder, sphere, cone, pyramid, wedge, half
+sphere and tube. Click a picture, then click where the shape goes: the ground, or a face, which it then stands on. You see
+it under the pointer first. Hold **Shift** to place several; **Esc** stops.
+
+The new shape is selected and its sizes are at the top of the Channel Box: type one and press Enter. A round shape also has
+a number of **sides**, so a cylinder with 6 is a hexagon. The sizes stay after you move the shape or turn it any way, and
+its paint stays when you change them. Scaling it, or reshaping it by hand, makes it ordinary geometry.
+
+A shape starts at a round size in the model's units (20 mm, 1 in, 1 ft or 1 m), made ten times larger or smaller when that
+would be hard to see. Each one is a closed solid in a group of its own, ready for Solid Tools and 3D printing. Agents have
+the same thing as `shape {shape, at, width, depth?, height?, wall?, sides?, normal?, turn?}`, and change sizes with
+`rebuild`.
+
 ### Rings (torus)
 
 **Ring / Torus** (Draw menu) makes a closed, solid ring in a group. Click the center, on the ground or on a face (the
