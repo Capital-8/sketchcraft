@@ -51,6 +51,7 @@ import { Icons, Logo } from "./icons";
 import { BuildOptions, BuildTools, SETTINGS_TOOLS, Sandbox } from "./buildpanels";
 import { ContextMenu, contextItems } from "./contextmenu";
 import { PanelSplitter, usePanelWidths } from "./panelsize";
+import { COMPACT_TOOL_TRIM, loadUiSize, saveUiSize, type UiSize, type UiSizeTarget } from "./uisize";
 import { LocationDialog, SheetsDialog } from "./dialogs";
 import { ComponentSettings, EntityInfo } from "./entityinfo";
 import { DimensionInfo } from "./dimensioninfo";
@@ -1315,6 +1316,13 @@ function ModelingApp() {
   const phoneUi = useMatches(PHONE);
   const layout = phoneUi ? "floating" : chosenLayout;
   const tabletUi = useMatches(TABLET) && layout !== "web" && layout !== "desktop";
+  const finePointer = useMatches("(pointer: fine)");
+  const [uiSize, setUiSize] = useState(() => ({ tools: loadUiSize("tools"), panels: loadUiSize("panels") }));
+  const changeUiSize = (target: UiSizeTarget, size: UiSize) => {
+    setUiSize((previous) => ({ ...previous, [target]: size }));
+    saveUiSize(target, size);
+  };
+  const toolTrim = finePointer && uiSize.tools === "compact" ? COMPACT_TOOL_TRIM : 0;
   const movable = useDesktop();
   const setName = useSetName();
   const arr = useArrangement(`${layout}/${wsId}`, movable);
@@ -1848,12 +1856,19 @@ function ModelingApp() {
       else if (!(oneSidebar(layout) ? ws.showLeft || ws.showRight : ws.showLeft)) editWs({ showLeft: true });
       chooseTab(t);
     },
-    // Vertical: Entity info lives in the Properties tab of the one sidebar
     showRightPanel: () => {
-      if (phoneUi) return setDrawer(true), chooseTab("properties");
-      if (!oneSidebar(layout)) return ws.showRight || editWs({ showRight: true });
-      if (!ws.showLeft && !ws.showRight) editWs({ showLeft: true });
-      chooseTab("properties");
+      if (trayLeft && !channelBoxOn) {
+        if (!trayOpen.entity) toggleTray("entity");
+        return;
+      }
+      if (channelBoxOn) setCbTab("attributes");
+      if (oneSide) {
+        if (phoneUi) setDrawer(true);
+        else if (!showSide) editWs({ showLeft: true });
+        chooseTab("properties");
+      } else if (!ws.showRight) {
+        editWs({ showRight: true });
+      }
     },
     togglePanel: (side) => {
       if (phoneUi) return setDrawer(!drawer);
@@ -1998,7 +2013,7 @@ function ModelingApp() {
 
   // the Vertical layout has one sidebar: the lower-right panel becomes its Properties tab
   const merged = oneSide;
-  const panelW = usePanelWidths();
+  const panelW = usePanelWidths(uiSize.panels);
   const tabLabel = (t: SideTab) => (t === "outliner" ? tr("menu.outliner") : t === "library" ? tr("menu.library") : t === "shapes" ? tr("shapes.tab") : t === "pages" ? tr("app.pages") : t === "floors" ? tr("arch.floorsTab") : t === "properties" ? tr("tab.properties") : t === "ai" ? tr("tab.ai") : tr("app.views"));
   // it runs a program on the computer: not in a browser, not on a phone
   const aiOn = aiHere();
@@ -2542,11 +2557,12 @@ function ModelingApp() {
   const setLook: SetLook = { tool, choose: (id) => chooseTool(id as Tool), iconStyle: layout === "side" ? "workshop" : "default", chip };
   const rightShown = (ws.showRight || trayLeft) && !merged;
   const home = { left: (merged ? "right" : "left") as Edge, right: "right" as Edge };
-  const rightWidth = trayLeft ? (layout === "desktop" ? "var(--right-w, clamp(260px, 30vw, 440px))" : "var(--right-w, clamp(240px, 22vw, 300px))") : "var(--right-w, 272px)";
+  const rightDefault = trayLeft ? (layout === "desktop" ? "--desktop-tray-default" : "--tray-default") : "--right-panel-default";
+  const rightWidth = `var(--right-w, var(${rightDefault}))`;
   const arranged = canDock && (Object.keys(arr.a.panels).length > 0 || (!inLayout && movedSets.some((s) => s.place.at !== "float")));
   const grid = tracks(
     [
-      { id: "left", home: home.left, width: merged ? "var(--right-w, clamp(185px, 24vw, 288px))" : "var(--left-w, 248px)", shown: showSide },
+      { id: "left", home: home.left, width: merged ? "var(--right-w, var(--sidebar-default))" : "var(--left-w, var(--left-panel-default))", shown: showSide },
       { id: "right", home: home.right, width: rightWidth, shown: rightShown },
     ],
     arr.a,
@@ -2612,7 +2628,9 @@ function ModelingApp() {
   );
 
   return (
-    <div className={`app ${phoneUi ? "phone-ui " : tabletUi ? "tablet-ui " : ""}${arranged ? "arranged " : ""}${inLayout ? "ws-layout" : ""} ${showSide ? "" : "no-left"} ${(ws.showRight || trayLeft) && !merged ? "" : "no-right"} ${trayLeft ? "tray-on" : ""} ${phoneUi ? "" : ws.dock === "left" ? (barPlace ? "" : "dock-left") : ws.dock === "classic" ? "dock-classic" : ""} ${merged ? "panels-right" : ""} ${layout === "web" ? "web-layout" : ""} ${layout === "desktop" ? "desktop-layout" : ""}`} style={{ ...panelW.style, ...gridStyle }}>
+    <div className={`app ${phoneUi ? "phone-ui " : tabletUi ? "tablet-ui " : ""}${arranged ? "arranged " : ""}${inLayout ? "ws-layout" : ""} ${showSide ? "" : "no-left"} ${rightShown ? "" : "no-right"} ${trayLeft ? "tray-on" : ""} ${phoneUi ? "" : ws.dock === "left" ? (barPlace ? "" : "dock-left") : ws.dock === "classic" ? "dock-classic" : ""} ${merged ? "panels-right" : ""} ${layout === "web" ? "web-layout" : ""} ${layout === "desktop" ? "desktop-layout" : ""}`}
+      data-tool-size={toolTrim ? "compact" : undefined} data-panel-size={uiSize.panels}
+      style={{ ...panelW.style, ...gridStyle, "--tool-button-trim": `${toolTrim}px` } as CSSProperties}>
       {layout === "desktop" ? (
         <header className={`su-top${hasNativeMenus() ? " native" : ""}`}>
           <div className="su-title" data-tauri-drag-region>
@@ -2818,7 +2836,7 @@ function ModelingApp() {
         {!inLayout && (
         <>
         {!phoneUi && !barPlace && sorted.bar.length + sorted.plugins.length > 0 && (
-        <Toolbar groups={sorted.bar} tool={tool} choose={(id) => chooseTool(id as Tool)} vertical={ws.dock === "left"} oneColumn={layout === "web"} reserve={layout === "desktop" ? 210 : 0} iconStyle={layout === "side" ? "workshop" : "default"} grow={ws.dock === "bottom" ? "up" : "down"} onCustomize={() => setShowWs(true)} extra={sorted.plugins.length ? allExtra : []}
+        <Toolbar groups={sorted.bar} tool={tool} choose={(id) => chooseTool(id as Tool)} vertical={ws.dock === "left"} oneColumn={layout === "web"} reserve={layout === "desktop" ? 210 : 0} toolTrim={toolTrim} iconStyle={layout === "side" ? "workshop" : "default"} grow={ws.dock === "bottom" ? "up" : "down"} onCustomize={() => setShowWs(true)} extra={sorted.plugins.length ? allExtra : []}
           grip={movable ? (g, first) => { const id = first && canDock ? MAIN : sorted.plugins.includes(g[0]) ? PLUGIN_SET : g[0]; return <Grip unit={{ kind: "set", id }} label={setName(id)} arr={arr} of={id === MAIN ? ".toolbar" : ".tool-group"} tools={g} docks={canDock} />; } : undefined}>
           {!paintMoved && chip}
         </Toolbar>
@@ -3055,7 +3073,7 @@ function ModelingApp() {
         {showFlipExport && scene && <FlipbookExportDialog scene={scene} camera={() => ({ ...api.current!.camera() })} base={modelBase(currentFile)} onClose={() => setShowFlipExport(false)} onToast={say} />}
         {showRef && scene && <RefImageDialog scene={scene} run={run} onClose={() => setShowRef(false)} onToast={say} />}
         {showPhotoModel && scene && <PhotoModeler scene={scene} run={run} onClose={() => setShowPhotoModel(false)} onToast={say} />}
-        {showSkins && <AppearanceDialog icons={iconSets} current={skin} onPick={wearSkin} follow={follow} onFollow={setFollow} onClose={() => setShowSkins(false)} onToast={say} layout={chosenLayout} onLayout={setLayout} tray={tray} onTray={setTray} />}
+        {showSkins && <AppearanceDialog icons={iconSets} current={skin} onPick={wearSkin} follow={follow} onFollow={setFollow} onClose={() => setShowSkins(false)} onToast={say} layout={chosenLayout} onLayout={setLayout} tray={tray} onTray={setTray} uiSize={uiSize} onUiSize={changeUiSize} />}
         {pluginForm && (
           <ErrorBoundary onError={() => pluginForm.done(null)} fallback={() => null}>
             <PluginFormDialog form={pluginForm.form} plugin={pluginForm.plugin} units={scene?.units || "m"} done={pluginForm.done} stop={pluginForm.stop} />
