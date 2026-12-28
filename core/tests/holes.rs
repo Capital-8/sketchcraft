@@ -288,3 +288,61 @@ fn any_small_shape_cuts_any_other_clean() {
         }
     }
 }
+
+#[test]
+fn drawings_sections_and_lists_leave_a_hole_out() {
+    let made = |hole: bool| {
+        let mut e = Engine::new();
+        shape(&mut e, "box", [0.0, 0.0, 0.0], 0.6, 0.4, 0.08, false);
+        // (the sheet first: its views are framed around what is there)
+        ok(&mut e, json!({"cmd": "sheets", "pages": [{"title": "A", "viewports": [{"view": "top"}, {"view": "iso"}]}]}));
+        let sheet = *e.model.sheets.keys().next().unwrap();
+        if hole {
+            shape(&mut e, "cylinder", [0.0, 0.0, 0.0], 0.16, 0.0, 0.14, true);
+        }
+        // the kept drawing, the one an export would print
+        let page = e.sheet_page(sheet).unwrap();
+        assert!(page.items == e.sheet_page_fresh(sheet).unwrap().items);
+        let cut = ok(&mut e, json!({"cmd": "section", "origin": [0, 0, 0.04], "normal": [0, 0, 1]}));
+        let rows = ok(&mut e, json!({"cmd": "report"}))["rows"].as_array().unwrap().len();
+        assert_eq!(e.model.groups.len(), if hole { 2 } else { 1 }, "the model keeps it");
+        (page.items, cut, rows)
+    };
+    let (plain, with) = (made(false), made(true));
+    assert!(plain.0 == with.0, "the sheet shows the hole");
+    assert!(plain.1["fill"].as_array().is_some_and(|f| !f.is_empty()));
+    assert_eq!(plain.1["fill"], with.1["fill"]);
+    assert_eq!(plain.2, with.2);
+}
+
+#[test]
+fn a_hole_in_a_component_is_left_out_too() {
+    let mut e = Engine::new();
+    let a = shape(&mut e, "box", [0.0, 0.0, 0.0], 0.06, 0.04, 0.008, false);
+    let c = ok(&mut e, json!({"cmd": "make_component", "ids": [a], "name": "Plate"}))["instance"].clone();
+    let plain = stl(&mut e, vec![]);
+    ok(&mut e, json!({"cmd": "edit", "id": c}));
+    shape(&mut e, "cylinder", [0.0, 0.0, 0.0], 0.016, 0.0, 0.014, true);
+    ok(&mut e, json!({"cmd": "close"}));
+    assert!(e.model.definitions.values().any(|d| d.model.groups.values().any(|g| g.hole)));
+    assert_eq!(stl(&mut e, vec![]), plain);
+    let r = ok(&mut e, json!({"cmd": "report"}));
+    assert_eq!(r["holes_left_out"], 1, "and says so");
+    assert!(e.model.definitions.values().any(|d| d.model.groups.values().any(|g| g.hole)), "the model keeps it");
+}
+
+#[test]
+fn a_damaged_file_whose_shapes_share_corners_is_no_crash() {
+    let mut e = Engine::new();
+    let a = shape(&mut e, "box", [0.0, 0.0, 0.0], 0.06, 0.04, 0.008, false) as u32;
+    let b = shape(&mut e, "box", [0.0, 0.0, 0.0], 0.01, 0.01, 0.02, true) as u32;
+    // the plate's faces now stand on the hole's corners
+    for v in e.model.vertices.values_mut().filter(|v| v.group == Some(a)) {
+        v.group = Some(b);
+    }
+    stl(&mut e, vec![]);
+    assert!(e.model.without_holes().unwrap().vertices.values().all(|v| v.group != Some(b)));
+    ok(&mut e, json!({"cmd": "quantities"}));
+    let r = e.exec_json(&json!({"cmd": "cut_holes", "ids": [a, b]}).to_string());
+    assert!(!r["error"].as_str().unwrap_or_default().contains("bug"), "{r}");
+}

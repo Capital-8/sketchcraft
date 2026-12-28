@@ -77,7 +77,9 @@ impl Engine {
 
     fn draw_sheet(&self, sheet: Id, kept: bool) -> Result<Page> {
         let (_paper, project, notes, blueprint, w, h) = self.sheet_look(sheet)?;
-        let m = &self.model;
+        // the finished parts, as in an export: a drawing kept from here is the one an export prints
+        let cut = self.model.without_holes();
+        let m = cut.as_ref().unwrap_or(&self.model);
         let mut order: Vec<(i32, Id)> = m.sheets.iter().map(|(id, s)| (s.order, *id)).collect();
         order.sort();
         let n = order.iter().position(|(_, id)| *id == sheet).unwrap_or(0);
@@ -109,7 +111,7 @@ impl Engine {
             return;
         }
         let epoch = self.drawings.epoch();
-        let snapshot = Arc::new(self.model.clone());
+        let snapshot = Arc::new(self.model.without_holes().unwrap_or_else(|| self.model.clone()));
         let cache = self.drawings.clone();
         self.drawings.background(move || {
             let m = &*snapshot;

@@ -139,15 +139,17 @@ export function Toolbar({
     setRoom(Infinity);
     setTall(Infinity);
     if (!host) return;
-    const button = bar.querySelector<HTMLElement>(".tool:not(.more)");
+    const first = () => bar.querySelector<HTMLElement>(".tool:not(.more)");
     const measure = () => {
+      const button = first(); // another workspace brings other buttons
       if (vertical) setTall(host.clientHeight);
       else setRoom(host.clientWidth - reserve);
       setButtonSize(vertical ? button?.offsetHeight : button?.offsetWidth);
     };
     const ro = new ResizeObserver(measure);
     ro.observe(host);
-    if (button) ro.observe(button);
+    const watched = first();
+    if (watched) ro.observe(watched);
     measure();
     return () => ro.disconnect();
   }, [vertical, reserve, oneColumn, toolTrim]);

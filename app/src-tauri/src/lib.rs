@@ -398,7 +398,8 @@ fn rendercraft_open(app: tauri::AppHandle, state: tauri::State<App>, open: tauri
         // (put back before anything can go wrong: the view is for the copy only)
         let views = live.engine.model.views.clone();
         live.engine.model.views.splice(0..0, view);
-        let bytes = sketchcraft::format::to_vec(&live.engine.model);
+        // (RenderCraft shows the finished parts: holes stay behind, as in an export)
+        let bytes = sketchcraft::format::to_vec(live.engine.model.without_holes().as_ref().unwrap_or(&live.engine.model));
         live.engine.model.views = views;
         (bytes.map_err(|e| e.to_string())?, copy)
     };
@@ -425,7 +426,7 @@ fn rendercraft_update(app: tauri::AppHandle, state: tauri::State<App>, open: tau
         (live.engine.model.clone(), copy)
     };
     model.views.splice(0..0, view);
-    let bytes = sketchcraft::format::to_vec(&model).map_err(|e| e.to_string())?;
+    let bytes = sketchcraft::format::to_vec(model.without_holes().as_ref().unwrap_or(&model)).map_err(|e| e.to_string())?;
     rendercraft::write_copy(&copy, &bytes)?;
     Ok(true)
 }

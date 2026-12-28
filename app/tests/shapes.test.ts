@@ -17,6 +17,8 @@ describe("ready-made shapes (#1020)", () => {
     expect(startSize("m", 0.00005)).toBe(0.01);
     expect(startSize("mm", 0)).toBe(0.02);
     expect(startSize("mm", Number.NaN)).toBe(0.02);
+    // units read from a damaged file
+    for (const units of ["constructor", "__proto__", "toString", ""]) expect(startSize(units, 0.01)).toBe(1);
   });
 
   it.each(SHAPES)("the %s is closed, faces outwards and stands on the ground at its size", (k) => {
