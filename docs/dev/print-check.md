@@ -55,7 +55,9 @@ model's own display units. Writes the 3MF core spec (2015/02): `[Content_Types].
   wound counter-clockwise from outside, so a solid has every edge in exactly two triangles, once in each direction.
 - Hidden faces and hidden groups are left out (as in every export). Not written: colours, materials, textures.
 - An empty model is an error. A model that is not solid still exports (with `solid: false`).
-- STL already existed (`export_stl`, scale 1000 for millimetres): File > Export > STL is unchanged.
+- STL already existed (`export_stl`, scale 1000 for millimetres).
+- Both take `only: [ids]` (groups, placed components, faces), as `export_glb` does. The File menu asks when something is
+  picked. `solid` is then about just that.
 
 ## App
 

@@ -7,6 +7,8 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Print just one part.** With something selected, STL and 3MF export ask whether you want only that or the whole model.
+  (Refs #1019)
 - **Native Windows ARM64 builds.** An installer, portable ZIP and command-line build for Windows on Arm.
 - **Reports and ideas in Help › About.** The people who reported problems and suggested things are thanked there by name,
   beside those who wrote code.

@@ -900,7 +900,7 @@ function ModelingApp() {
   const [importReport, setImportReport] = useState<NamedReport | null>(null);
   // a LayOut document opened: show its pages in the Layout workspace (the workspace switch itself is set up below)
   const openLayoutRef = useRef<() => void>(() => {});
-  const { file, importFile, dropFiles, runTemplate, openExample, openPath } = useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, doc: docFile, setSel, onReport: setImportReport, onHeavy: (id) => { const heavy = { ...EMPTY, instances: [id] }; setSel(heavy); setSimplifying(heavy); }, onLayout: () => openLayoutRef.current() });
+  const { file, importFile, dropFiles, runTemplate, openExample, openPath } = useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, doc: docFile, sel, setSel, onReport: setImportReport, onHeavy: (id) => { const heavy = { ...EMPTY, instances: [id] }; setSel(heavy); setSimplifying(heavy); }, onLayout: () => openLayoutRef.current() });
 
   const [change, setChange] = useState<FileChange | null>(null);
   const [watch] = useState(() => fileWatch(docFile, () => !inWasm && !onMobileApp && !currentRoom() && !document.hidden, exec, setChange));
