@@ -118,6 +118,10 @@ export interface Cam {
   fov: number;
 }
 
+/** how far one object goes */
+export type Step = { id: number; by: Vec3 };
+export type PickOne = { ids: number[]; done: (id: number | null) => void };
+
 export interface ViewportApi {
   applyTyped: (text: string) => void;
   /** Esc from the Value box: drop the operation in progress, as Esc in the view does */
@@ -129,6 +133,10 @@ export interface ViewportApi {
   fit: () => void;
   fitSoon: () => void;
   /** the box round what a selection picks (world metres), or null: the Model panel's Transform */
+  /** Line up (#1022): outline the one that stays put, and show where others would go; null takes it all away */
+  showLineup: (what: { stay: number | null; label: string; steps?: Step[] } | null) => void;
+  /** The next click in the view picks one of `ids` for `done` (null: something else was clicked, or Escape) and selects nothing; null stops waiting. */
+  pickOne: (ask: PickOne | null) => void;
   selectionBox: (sel: Sel) => { min: Vec3; max: Vec3 } | null;
   /** frame this box (world corners), e.g. where most of an imported drawing is */
   fitBox: (lo: Vec3, hi: Vec3) => void;

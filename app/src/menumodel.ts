@@ -127,6 +127,7 @@ export const MENUS: Menu[] = [
       act("edit.makecomponent", "menu.component"),
       act("edit.explode", "menu.explode"),
       SEP,
+      act("edit.ground", "lineup.ground"),
       act("edit.hide", "menu.hide"),
       act("edit.unhide", "menu.unhide"),
       SEP,

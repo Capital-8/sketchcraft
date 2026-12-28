@@ -168,6 +168,27 @@ pub enum Command {
         #[serde(default)]
         to: Option<crate::transform::Place>,
     },
+    /// Line groups and components up along `axis` (0, 1, 2) by their low side, `middle` or high side, with the one that
+    /// `stay`s put or else with the box around them all; `even` puts equal gaps between three or more (#1022).
+    /// `dry_run` only answers with the steps. Locked ones stay where they are.
+    Align {
+        ids: Vec<Id>,
+        axis: usize,
+        to: crate::lineup::To,
+        #[serde(default)]
+        stay: Option<Id>,
+        #[serde(default)]
+        dry_run: bool,
+    },
+    /// Put groups and components on the ground (z = 0), from above or below: each by itself, or `together` as they
+    /// stand (#1023).
+    DropToGround {
+        ids: Vec<Id>,
+        #[serde(default)]
+        together: bool,
+        #[serde(default)]
+        dry_run: bool,
+    },
     /// Rotate around `center` about `axis` (default: vertical), in degrees.
     Rotate {
         ids: Vec<Id>,

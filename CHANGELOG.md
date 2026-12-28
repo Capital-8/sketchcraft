@@ -6,6 +6,12 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Line up and space evenly.** Pick a few groups or components and the Channel Box lines them up by a side or the middle, or
+  makes the gaps between them the same. Point at a button to see where things go, and choose one that stays put. (Refs #1022)
+- **Drop to the ground.** Press End to put what you picked on the ground, each object by itself. The Channel Box can also drop
+  them together, as they stand to each other. (Refs #1023)
+
 ## [0.3.29] - 2026-12-28
 
 The maker's version: place ready-made shapes, cut holes with them, and print just the part you picked.

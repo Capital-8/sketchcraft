@@ -110,3 +110,99 @@
     stroke-dasharray: 3 2.4;
   }
 }
+
+// Line up and Drop to the ground (#1022, #1023): lineup.tsx
+.lineup-row {
+  display: grid;
+  grid-template-columns: 1fr repeat(3, 32px) 1px 32px;
+  gap: 4px;
+  align-items: center;
+  margin: 4px 0;
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  i {
+    height: 20px;
+    background: var(--line);
+  }
+}
+
+.lineup-row button,
+.lineup-stay button {
+  display: grid;
+  place-items: center;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible,
+  &.on {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
+
+  &:disabled {
+    opacity: 0.35;
+    pointer-events: none;
+  }
+}
+
+.lineup-stay {
+  display: grid;
+  grid-template-columns: 1fr 32px;
+  gap: 4px;
+
+  select {
+    min-width: 0;
+    width: 100%;
+  }
+}
+
+.lineup-says {
+  min-height: 2.6em;
+  margin: 6px 0 0;
+}
+
+.lineup-ground {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 6px;
+  margin-bottom: 8px;
+
+  button {
+    justify-content: center;
+    text-align: center;
+  }
+}
+
+@media (pointer: coarse) {
+  .lineup-row {
+    grid-template-columns: 1fr repeat(3, 44px) 1px 44px;
+  }
+
+  .lineup-stay {
+    grid-template-columns: 1fr 44px;
+  }
+
+  .lineup-row button,
+  .lineup-stay button {
+    height: 44px;
+  }
+}
+
+.lineup kbd {
+  margin-left: 6px;
+  padding: 1px 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  font: 11px var(--font);
+}
