@@ -300,6 +300,7 @@ impl Model {
                 bail!("the holes don't go into the solids picked, so there is nothing to cut");
             }
             let made = csg::to_group(self, &whole, name)?;
+            self.straighten(made)?;
             for v in self.vertices.values_mut().filter(|v| v.group == Some(made)) {
                 v.p = v.p / k + middle;
             }
@@ -311,6 +312,82 @@ impl Model {
             self.delete(&[made])?;
         }
         bail!("the shapes touch in a way that leaves the result open: move one a little and try again")
+    }
+
+    /// Take out the points a cut leaves along straight edges: where every face that uses a point runs straight on
+    /// through it, it is no corner. They break an edge into many, and thin triangles between them show as lines.
+    fn straighten(&mut self, g: Id) -> Result<()> {
+        const OFF: f64 = 2e-5; // the solid tools put a point on an edge from this near
+        let faces: Vec<Id> = self.faces.iter().filter(|(_, f)| f.group == Some(g)).map(|(&k, _)| k).collect();
+        let loops: Vec<Vec<Id>> = faces.iter().flat_map(|k| self.faces[k].loops().cloned()).collect();
+        let at = |v: &Id| self.vertices[v].p;
+        let on_line = |p: DVec3, a: DVec3, b: DVec3| {
+            let d = b - a;
+            let t = (p - a).dot(d) / d.length_squared();
+            t > 0.0 && t < 1.0 && (a + d * t).distance(p) <= OFF
+        };
+        // (a corner anywhere is a corner everywhere: the faces along an edge keep the same points)
+        let mut corners: BTreeSet<Id> = BTreeSet::new();
+        for l in &loops {
+            let n = l.len();
+            corners.extend((0..n).filter(|&i| !on_line(at(&l[i]), at(&l[(i + n - 1) % n]), at(&l[(i + 1) % n]))).map(|i| l[i]));
+        }
+        loop {
+            self.check_deadline()?;
+            // what goes must also be on the whole edge that is left, or a gentle curve would be cut short
+            let before = corners.len();
+            for l in &loops {
+                let kept: Vec<usize> = (0..l.len()).filter(|&i| corners.contains(&l[i])).collect();
+                if kept.len() < 3 {
+                    corners.extend(l);
+                    continue;
+                }
+                for (j, &from) in kept.iter().enumerate() {
+                    let to = kept[(j + 1) % kept.len()];
+                    let mut i = (from + 1) % l.len();
+                    while i != to {
+                        if !on_line(at(&l[i]), at(&l[from]), at(&l[to])) {
+                            corners.insert(l[i]);
+                        }
+                        i = (i + 1) % l.len();
+                    }
+                }
+            }
+            if corners.len() == before {
+                break;
+            }
+        }
+        let gone: BTreeSet<Id> = loops.iter().flatten().copied().filter(|v| !corners.contains(v)).collect();
+        if gone.is_empty() {
+            return Ok(());
+        }
+        let pair = |a: Id, b: Id| (a.min(b), a.max(b));
+        let mut old: BTreeMap<(Id, Id), Edge> = BTreeMap::new();
+        self.edges.retain(|_, e| {
+            let goes = gone.contains(&e.a) || gone.contains(&e.b);
+            if goes {
+                old.insert(pair(e.a, e.b), e.clone());
+            }
+            !goes
+        });
+        let mut made: BTreeSet<(Id, Id)> = BTreeSet::new();
+        for l in &loops {
+            let n = l.len();
+            for i in (0..n).filter(|&i| corners.contains(&l[i]) && !corners.contains(&l[(i + 1) % n])) {
+                let end = (1..=n).map(|j| l[(i + j) % n]).find(|v| corners.contains(v)).unwrap_or(l[i]);
+                if let Some(e) = old.get(&pair(l[i], l[(i + 1) % n])).filter(|_| made.insert(pair(l[i], end))) {
+                    let id = self.new_id();
+                    self.edges.insert(id, Edge { a: l[i], b: end, ..e.clone() });
+                }
+            }
+        }
+        for k in &faces {
+            let f = self.faces.get_mut(k).unwrap();
+            f.outer.retain(|v| corners.contains(v));
+            f.holes.iter_mut().for_each(|h| h.retain(|v| corners.contains(v)));
+        }
+        self.vertices.retain(|k, _| !gone.contains(k));
+        Ok(())
     }
 
     fn remember(&self, ids: &[Id]) -> Result<Shapes> {

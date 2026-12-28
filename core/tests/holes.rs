@@ -373,3 +373,19 @@ fn what_is_shared_is_what_was_looked_at() {
     }
     assert!(send(&e, &[b]).unwrap_err().to_string().contains("only holes"));
 }
+
+#[test]
+fn a_cut_part_has_no_needless_points() {
+    let mut e = Engine::new();
+    let a = shape(&mut e, "box", [0.0, 0.0, 0.0], 2.0, 1.3, 0.16, false);
+    let b = shape(&mut e, "box", [0.0, 0.57, 0.16], 2.0, 0.16, 1.1, false);
+    let mut ids = vec![a, b];
+    for x in [-0.65, 0.65] {
+        ids.push(ok(&mut e, json!({"cmd": "shape", "shape": "cylinder", "at": [x, -0.25, -0.1], "width": 0.34, "height": 0.36, "sides": 64, "hole": true}))["group"].as_u64().unwrap());
+    }
+    ok(&mut e, json!({"cmd": "cut_holes", "ids": ids}));
+    // an L with two round holes: 12 corners and 4 rings of 64; 18 straight edges, the rings, and the lines down the walls
+    assert_eq!(e.model.vertices.len(), 12 + 4 * 64);
+    assert_eq!(e.model.edges.len(), 18 + 4 * 64 + 2 * 64);
+    assert_eq!(e.model.faces.len(), 8 + 2 * 64);
+}
