@@ -15,6 +15,8 @@ export function autoTagColor(tag: string): [number, number, number] {
 }
 
 export const ACCENT = 0x6b5cff;
+/** a shape about to be placed as a hole (#1021) */
+export const HOLE_COLOR = 0x46536a;
 /** The red of what would be erased, and of a selection on a locked tag */
 export const WARN_RED = 0xe5484d;
 /** the Scale tool's box and handles (SketchUp's are green) */

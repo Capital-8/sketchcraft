@@ -56,4 +56,9 @@ describe("ready-made shapes (#1020)", () => {
     expect(p.faces.length).toBeGreaterThan(1);
     n.forEach((v, i) => expect(v >= 0 && v <= (i % 2 ? 84 : 100)).toBe(true));
   });
+
+  it("a round outline is one long line, so it can be dashed for a hole", () => {
+    expect(shapePicture("sphere").lines.match(/M/g)).toHaveLength(1);
+    expect(shapePicture("half_sphere").lines.match(/M/g)!.length).toBeLessThan(4);
+  });
 });

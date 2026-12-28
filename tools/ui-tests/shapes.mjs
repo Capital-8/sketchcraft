@@ -103,4 +103,54 @@ await story('every shape can be placed and is a solid', async () => {
     if (k === 'tube') await shot('tube');
   }
 });
+
+// #1021: "Then I make a cylinder a hole, group them, and it is cut. If it is wrong, I ungroup and move it."
+await story('a hole goes into the face it is put on, and is seen through', async () => {
+  await fresh();
+  await openShapes();
+  await wait(400);
+  await iso([0, 0, 0.5]);
+  await tile('box').click();
+  await click([0, 0, 0]);
+  await until((s) => s.groups.length === 1);
+  await p.getByTestId('shapes-panel').getByTestId('as-hole').click();
+  check((await p.locator('.shapes-grid.holes').count()) === 1, 'the pictures turn to holes');
+  await tile('cylinder').click();
+  await move([0, 0, 1]);
+  await shot('hole-placing');
+  await click([0, 0, 1]);
+  const s = await until((s) => s.groups.length === 2);
+  const h = s.groups.find((g) => g.hole);
+  check(!!h && s.groups.filter((g) => g.hole).length === 1, 'the cylinder is a hole, the box is not');
+  check(h && near(box(s, h.id)[2][1], 1, 1e-4) && box(s, h.id)[2][0] < 0.9, 'and it points into the box');
+  await size('Diameter').waitFor({ timeout: 4000 });
+  await setSize('Diameter', '500mm');
+  await setSize('Height', '1.2m');
+  await shot('hole');
+});
+
+await story('Group and cut the holes, then Ungroup to get them back', async () => {
+  await p.getByTestId('cut-holes').click();
+  let s = await until((s) => s.groups.length === 1);
+  check(s.groups.length === 1 && s.groups[0].madeOf === 2 && !s.groups[0].hole, 'one group made of the two');
+  const v = await X({ cmd: 'volume', id: s.groups[0].id });
+  check(v.solid === true && near(v.volume, 1 - Math.PI * 0.0625, 0.002), `with the hole cut out (${v.volume})`);
+  await p.getByTestId('take-apart').waitFor({ timeout: 4000 });
+  await shot('cut');
+  await p.getByTestId('take-apart').click();
+  s = await until((s) => s.groups.length === 2);
+  check(s.groups.length === 2 && s.groups.filter((g) => g.hole).length === 1, 'Ungroup gives the box and the hole back');
+  check((await p.getByTestId('cut-holes').count()) === 1, 'both picked, ready to cut again');
+  await key('ControlOrMeta+z');
+  check((await until((s) => s.groups.length === 1)).groups.length === 1, 'undo');
+  await key('ControlOrMeta+z');
+  check((await until((s) => s.groups.length === 2)).groups.length === 2, 'and undo again');
+});
+
+await story('the switch makes a hole solid again', async () => {
+  const h = (await scene()).groups.find((g) => g.hole);
+  await click([0, 0, 1]);
+  await p.getByTestId('hole-controls').getByTestId('as-solid').click();
+  check(!(await until((s) => !s.groups.some((g) => g.hole))).groups.some((g) => g.hole), `${h?.name} is solid`);
+});
 await done();

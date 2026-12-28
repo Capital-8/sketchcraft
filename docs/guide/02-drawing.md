@@ -56,6 +56,21 @@ would be hard to see. Each one is a closed solid in a group of its own, ready fo
 the same thing as `shape {shape, at, width, depth?, height?, wall?, sides?, normal?, turn?}`, and change sizes with
 `rebuild`.
 
+### Holes
+
+A **hole** is a solid that cuts. In the Shapes tab choose **Hole** instead of **Solid**, then place a shape: on a face it goes
+into it, and on the ground it stands up. It is seen through until you cut with it. The same switch is in the Channel Box for a
+shape you have, and any closed group can be made a hole from its right-click menu.
+
+Select the solids and the holes and choose **Group and cut the holes** (Make Group does the same). With only a hole
+selected, the solid it goes into is found for you. The solids are joined, the holes are cut out, and you get one part.
+
+**Ungroup** gives the shapes back where the part now stands, each with its own sizes, so you can move a hole and cut again.
+That still works after you save the file, or move, turn, scale or copy the part. If you reshape the part by hand after cutting,
+Ungroup keeps your reshaped part and the shapes are gone.
+
+Exports, renders and the print check leave out holes that have not cut anything yet.
+
 ### Rings (torus)
 
 **Ring / Torus** (Draw menu) makes a closed, solid ring in a group. Click the center, on the ground or on a face (the

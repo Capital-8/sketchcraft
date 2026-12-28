@@ -410,7 +410,7 @@ impl Model {
         let set = self.part_groups(g);
         // sizes such as 24.5 mm put a shape's corners exactly between two steps of the grid below, where a turn's last
         // digit would tip them either way: shift the grid off them
-        let off = if matches!(self.groups.get(&g).and_then(|x| x.recipe.as_ref()), Some(Recipe { part: Part::Shape(_), .. })) { 0.137 } else { 0.0 };
+        let off = if matches!(self.groups.get(&g).and_then(|x| x.recipe.as_ref()), Some(Recipe { part: Part::Shape(_), .. })) || self.groups.get(&g).is_some_and(|x| x.kept.is_some()) { 0.137 } else { 0.0 };
         let mut pts: Vec<[i64; 3]> = self
             .vertices
             .values()
@@ -437,6 +437,8 @@ impl Model {
     pub(crate) fn follow_recipes(&mut self, groups: &std::collections::BTreeSet<Id>, t: DMat4) {
         for g in groups {
             let Some(grp) = self.groups.get_mut(g) else { continue };
+            // (what a cut group was made of follows it through anything, scaling too)
+            grp.kept = grp.kept.take().map(|k| k.moved(t));
             let Some(r) = grp.recipe.as_mut() else { continue };
             if r.part.follows(t) {
                 r.frame = (t * DMat4::from_cols_array(&r.frame)).to_cols_array();

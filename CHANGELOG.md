@@ -9,6 +9,9 @@ What changed in each SketchCraft release, newest first. The format follows
 ### Added
 - **Ready-made shapes.** The new Shapes tab has a box, cylinder, sphere, cone, pyramid, wedge, half sphere and tube. Click
   one, click where it goes, and type its exact sizes in the Channel Box, now or later. (Refs #1020)
+- **Holes.** Turn any closed solid into a hole, put it in another and choose Group and cut the holes. Ungroup gives the
+  shapes back to move or resize, even after you save, move or turn the part. Exports and renders only show the finished,
+  cut part. (Refs #1021)
 - **Print just one part.** With something selected, STL and 3MF export ask whether you want only that or the whole model.
   (Refs #1019)
 - **Native Windows ARM64 builds.** An installer, portable ZIP and command-line build for Windows on Arm.
@@ -24,6 +27,8 @@ What changed in each SketchCraft release, newest first. The format follows
   and scrolls to its row. Thanks to needbrew. (#1011)
 
 ### Fixed
+- **Small parts are checked finely enough.** A closed part a few millimetres across, with very short edges, could be called
+  not solid. (Refs #1021)
 - **Simplify after opening a heavy file.** The window that offers to simplify it could open with nothing to work on, show an
   error and say "Counting triangles…" for good. It now always works on the model you opened. Thanks to Praveenduddu. (#1012)
 - **Painted corners in quick pictures.** Colours painted on corners came out darker there than in the view.
