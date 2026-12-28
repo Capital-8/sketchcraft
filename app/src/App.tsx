@@ -96,6 +96,7 @@ import { PROFILE_IDS, railingCommand, railingSummary, sweepCommand, sweepSummary
 import { AssemblyOptions } from "./assemblyui";
 import { PRESET_NAME_KEY, STYLE_KEY, STYLE_PRESETS, chosenStyle, presetOf, readChosenStyle, startingStyles, styleForModel } from "./styledefaults";
 import { aiHere, AiPanel } from "./aipanel";
+import { ShapesPanel } from "./shapespanel";
 import { panelTabs, readSideTab, shownTab, SIDE_TAB_KEY, stepTab, type SideTab } from "./sidetabs";
 import { useLook } from "./uselook";
 import { CommandPalette, type Command } from "./palette";
@@ -1996,7 +1997,7 @@ function ModelingApp() {
   // the Vertical layout has one sidebar: the lower-right panel becomes its Properties tab
   const merged = oneSide;
   const panelW = usePanelWidths();
-  const tabLabel = (t: SideTab) => (t === "outliner" ? tr("menu.outliner") : t === "library" ? tr("menu.library") : t === "pages" ? tr("app.pages") : t === "floors" ? tr("arch.floorsTab") : t === "properties" ? tr("tab.properties") : t === "ai" ? tr("tab.ai") : tr("app.views"));
+  const tabLabel = (t: SideTab) => (t === "outliner" ? tr("menu.outliner") : t === "library" ? tr("menu.library") : t === "shapes" ? tr("shapes.tab") : t === "pages" ? tr("app.pages") : t === "floors" ? tr("arch.floorsTab") : t === "properties" ? tr("tab.properties") : t === "ai" ? tr("tab.ai") : tr("app.views"));
   // it runs a program on the computer: not in a browser, not on a phone
   const aiOn = aiHere();
   const tabs = panelTabs(wsId, phoneUi ? "side" : layout, aiOn);
@@ -2465,6 +2466,17 @@ function ModelingApp() {
         {curTab === "ai" && <AiPanel scene={scene} sel={sel} refresh={refresh} />}
         {curTab === "pages" && <PagesPanel L={L} />}
         {curTab === "outliner" && outlinerEl}
+        {scene && curTab === "shapes" && (
+          <ShapesPanel
+            placing={placing}
+            place={(k) => {
+              setPlacing(k);
+              setTool(k ? "place" : "select");
+              // its sizes are there once it is placed
+              setCbTab("channels");
+            }}
+          />
+        )}
         {scene && curTab === "library" && (
           <>
             {libraryEl}

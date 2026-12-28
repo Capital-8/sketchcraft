@@ -60,7 +60,7 @@ const tab = (p, name) => p.locator('.panel.left [role="tab"]', { hasText: name }
   await wait(600);
 
   const names = await p.locator('.panel.left [role="tab"]').allInnerTexts();
-  check(names.join('|') === 'Outliner|Library|Views|Properties', `Vertical: the tabs are Outliner, Library, Views, Properties (${names.join('|')})`);
+  check(names.join('|') === 'Outliner|Shapes|Library|Views|Properties', `Vertical: the tabs are Outliner, Shapes, Library, Views, Properties (${names.join('|')})`);
   check((await p.locator('aside.panel.right').count()) === 0, 'Vertical: there is no separate lower panel');
   check((await p.locator('.panel.left [role="tablist"]').count()) === 1 && (await p.locator('.panel.left [role="tabpanel"]').count()) === 1, 'Vertical: a tablist and one tabpanel');
 
@@ -132,7 +132,7 @@ const tab = (p, name) => p.locator('.panel.left [role="tab"]', { hasText: name }
 {
   const [ctx, p] = await open('classic', { 'sketchcraft.sideTab': 'properties' });
   const names = await p.locator('.panel.left [role="tab"]').allInnerTexts();
-  check(names.join('|') === 'Outliner|Library|Views', `Classic: still three tabs (${names.join('|')})`);
+  check(names.join('|') === 'Outliner|Shapes|Library|Views', `Classic: four tabs, no Properties (${names.join('|')})`);
   check((await p.locator('aside.panel.right').count()) === 1, 'Classic: the right panel is still there');
   check((await tab(p, 'Outliner').getAttribute('aria-selected')) === 'true', 'Classic: starts on the Outliner (a remembered Vertical tab is ignored)');
   const l = await box(p, '.panel.left');

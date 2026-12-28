@@ -5,10 +5,10 @@ import italian from "../src/locale-it";
 
 describe("the Vertical layout's tabs", () => {
   it("adds Properties in Vertical only, and the AI panel last everywhere", () => {
-    expect(panelTabs("model", "side", true)).toEqual(["outliner", "library", "views", "properties", "ai"]);
+    expect(panelTabs("model", "side", true)).toEqual(["outliner", "shapes", "library", "views", "properties", "ai"]);
     expect(panelTabs("layout", "side", true)).toEqual(["pages", "outliner", "views", "properties", "ai"]);
-    expect(panelTabs("model", "classic", true)).toEqual(["outliner", "library", "views", "ai"]);
-    expect(panelTabs("model", "floating", true)).toEqual(["outliner", "library", "views", "ai"]);
+    expect(panelTabs("model", "classic", true)).toEqual(["outliner", "shapes", "library", "views", "ai"]);
+    expect(panelTabs("model", "floating", true)).toEqual(["outliner", "shapes", "library", "views", "ai"]);
   });
 
   it("reads a remembered tab back only if it is a known one", () => {
@@ -27,7 +27,7 @@ describe("the Vertical layout's tabs", () => {
 
   it("moves between tabs with the arrow keys, wrapping, and Home and End", () => {
     const tabs = panelTabs("model", "side", true);
-    expect(stepTab(tabs, "outliner", "ArrowRight")).toBe("library");
+    expect(stepTab(tabs, "outliner", "ArrowRight")).toBe("shapes");
     expect(stepTab(tabs, "ai", "ArrowRight")).toBe("outliner");
     expect(stepTab(tabs, "outliner", "ArrowLeft")).toBe("ai");
     expect(stepTab(tabs, "views", "Home")).toBe("outliner");
@@ -42,7 +42,7 @@ describe("the Vertical layout's tabs", () => {
 });
 
 it("leaves the AI panel out where it can't run (a browser, a phone)", () => {
-  expect(panelTabs("model", "side")).toEqual(["outliner", "library", "views", "properties"]);
-  expect(panelTabs("model", "classic")).toEqual(["outliner", "library", "views"]);
+  expect(panelTabs("model", "side")).toEqual(["outliner", "shapes", "library", "views", "properties"]);
+  expect(panelTabs("model", "classic")).toEqual(["outliner", "shapes", "library", "views"]);
   expect(panelTabs("model", "classic", true).at(-1)).toBe("ai");
 });

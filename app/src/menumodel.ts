@@ -211,6 +211,7 @@ export const MENUS: Menu[] = [
       tool("circle"),
       tool("polygon"),
       tool("torus"),
+      act("win.shapes", "shapes.menu"),
       SEP,
       tool("wall"),
       tool("room"),

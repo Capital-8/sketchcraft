@@ -11,7 +11,7 @@ export type Dock = "bottom" | "left" | "classic";
 export type Layout = "classic" | "floating" | "side" | "web" | "desktop";
 /** layouts with one sidebar on the right (Properties is one of its tabs) and tools down the left */
 export const oneSidebar = (l: Layout) => l === "side" || l === "web";
-export type LeftTab = "outliner" | "library" | "views" | "pages" | "floors";
+export type LeftTab = "outliner" | "library" | "views" | "pages" | "floors" | "shapes";
 
 export interface Workspace {
   id: WorkspaceId;
@@ -163,6 +163,8 @@ export const WORKSPACES: Workspace[] = [
 export function leftTabs(id: WorkspaceId): LeftTab[] {
   if (id === "layout") return ["pages", "outliner", "views"];
   if (id === "arch") return ["floors", "outliner", "library", "views"];
+  // the ready-made solids, where things are modelled
+  if (id === "model" || id === "design") return ["outliner", "shapes", "library", "views"];
   return ["outliner", "library", "views"];
 }
 
@@ -191,7 +193,7 @@ export function cleanEdits(raw: unknown): Partial<Record<WorkspaceId, WorkspaceE
     if (typeof r.showLeft === "boolean") c.showLeft = r.showLeft;
     if (typeof r.showRight === "boolean") c.showRight = r.showRight;
     if (r.dock === "bottom" || r.dock === "left" || r.dock === "classic") c.dock = r.dock;
-    if (r.leftTab === "outliner" || r.leftTab === "library" || r.leftTab === "views" || r.leftTab === "pages" || r.leftTab === "floors") c.leftTab = r.leftTab;
+    if (r.leftTab === "outliner" || r.leftTab === "library" || r.leftTab === "views" || r.leftTab === "pages" || r.leftTab === "floors" || r.leftTab === "shapes") c.leftTab = r.leftTab;
     if (Object.keys(c).length) out[w.id] = c;
   }
   return out;

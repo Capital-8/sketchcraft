@@ -19,6 +19,7 @@ import type { Sel } from "./selection";
 import type { ViewportApi } from "./Viewport";
 import { formatLength, parseOneLength } from "./units";
 import { usePartSize } from "./usepartsize";
+import { PartSettings } from "./partsettings";
 import { keyAt, rest, snap, toFrame, type ObjectChannel } from "./anim";
 import { setAnim, useAnim } from "./animstore";
 import { poseValues, splitTransform, turnBetween, type V3 } from "./animkey";
@@ -329,6 +330,8 @@ export function ChannelBox({ scene, sel, run, member, api, animate, onToast, onG
         {t("cb.nSelected").replace("{n}", () => String(ids.length))}
       </div>
 
+      {/* a ready-made shape (#1020): its sizes come first */}
+      {!animate && one?.kind === "group" && <PartSettings group={one.id} scene={scene} run={run} shapesOnly />}
       {section(t("cb.translate"), ["px", "py", "pz"])}
       {AX.map((x, i) => field(`${t("cb.translate")} ${x}`, (["px", "py", "pz"] as const)[i], len, toLen, metric ? units : undefined, tipFor("p"), cantRead))}
       {section(t("cb.rotate"), ["rx", "ry", "rz"])}

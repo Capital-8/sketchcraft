@@ -91,6 +91,8 @@ pub enum Part {
         #[serde(default)]
         round: bool,
     },
+    /// A ready-made shape (see `readymade`)
+    Shape(crate::readymade::ShapeSpec),
     /// A surface through profiles (see `loft`)
     Loft(crate::loft::LoftSpec),
 }
@@ -123,6 +125,22 @@ fn editable(kind: &str) -> &'static [&'static str] {
 }
 
 impl Part {
+    /// The settings a person may change.
+    fn editable(&self) -> &'static [&'static str] {
+        match self {
+            Part::Shape(spec) => spec.editable(),
+            _ => editable(self.kind()),
+        }
+    }
+
+    /// Can its recipe follow this move or turn? A shape may be tipped over; the rest are built upright.
+    fn follows(&self, t: DMat4) -> bool {
+        match self {
+            Part::Shape(_) => turned(t),
+            _ => rigid(t),
+        }
+    }
+
     pub(crate) fn kind(&self) -> &'static str {
         match self {
             Part::Wall { .. } => "wall",
@@ -131,6 +149,7 @@ impl Part {
             Part::Railing { .. } => "railing",
             Part::Roof { .. } => "roof",
             Part::Column { .. } => "column",
+            Part::Shape(_) => "shape",
             Part::Loft(_) => "loft",
         }
     }
@@ -173,6 +192,7 @@ impl Part {
                 outline.len() <= MAX_POINTS && outline.iter().all(ok3) && ["gable", "hip", "shed"].contains(&style.as_str()) && [*pitch, *overhang, *thickness].iter().all(|&x| ok(x))
             }
             Part::Column { at, size, height, .. } => ok3(at) && ok(*size) && ok(*height),
+            Part::Shape(spec) => return spec.check(),
             Part::Loft(spec) => spec.check().is_ok(),
         };
         if !fine {
@@ -184,7 +204,7 @@ impl Part {
     /// The settings a person may change, as JSON.
     fn settings(&self) -> Value {
         let all = serde_json::to_value(self).unwrap_or_default();
-        let keep: Map<String, Value> = editable(self.kind()).iter().filter_map(|k| all.get(*k).map(|v| (k.to_string(), v.clone()))).collect();
+        let keep: Map<String, Value> = self.editable().iter().filter_map(|k| all.get(*k).map(|v| (k.to_string(), v.clone()))).collect();
         Value::Object(keep)
     }
 }
@@ -203,13 +223,13 @@ pub struct Recipe {
 /// geometry is all that matters, and it is kept.
 pub(crate) fn lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Recipe>, D::Error> {
     let v = Option::<Value>::deserialize(d)?;
-    Ok(v.and_then(|v| serde_json::from_value::<Recipe>(v).ok()).filter(|r| r.part.check().is_ok() && frame_ok(&r.frame)))
+    Ok(v.and_then(|v| serde_json::from_value::<Recipe>(v).ok()).filter(|r| r.part.check().is_ok() && frame_ok(&r.frame, &r.part)))
 }
 
-/// A frame from a file: a move or turn about a vertical axis, within range (a scaled or huge one would rebuild the
+/// A frame from a file: a move or turn the part can follow, within range (a scaled or huge one would rebuild the
 /// part out of shape or out of the model's range).
-fn frame_ok(f: &[f64; 16]) -> bool {
-    f.iter().all(|&x| crate::model::sane(x)) && rigid(DMat4::from_cols_array(f)) && f[15] == 1.0 && f[3] == 0.0 && f[7] == 0.0 && f[11] == 0.0
+fn frame_ok(f: &[f64; 16], part: &Part) -> bool {
+    f.iter().all(|&x| crate::model::sane(x)) && part.follows(DMat4::from_cols_array(f)) && f[15] == 1.0 && f[3] == 0.0 && f[7] == 0.0 && f[11] == 0.0
 }
 
 /// A part's paint and edge styles, kept across a rebuild (see `Model::part_looks`).
@@ -221,9 +241,14 @@ struct Looks {
 
 /// A move or turn about a vertical axis, no scaling and no mirror: a remembered part can follow it.
 fn rigid(t: DMat4) -> bool {
+    turned(t) && (DMat3::from_mat4(t) * DVec3::Z - DVec3::Z).length() < 1e-6
+}
+
+/// A move or turn about any axis, no scaling and no mirror.
+fn turned(t: DMat4) -> bool {
     let m = DMat3::from_mat4(t);
     let d = m.transpose() * m - DMat3::IDENTITY;
-    d.to_cols_array().iter().all(|x| x.abs() < 1e-6) && m.determinant() > 0.0 && (m * DVec3::Z - DVec3::Z).length() < 1e-6
+    d.to_cols_array().iter().all(|x| x.abs() < 1e-6) && m.determinant() > 0.0
 }
 
 impl Model {
@@ -263,6 +288,7 @@ impl Model {
             }
             Part::Roof { outline, style, pitch, overhang, thickness } => (self.roof_over(&outline.iter().map(v).collect::<Vec<_>>(), style, *pitch, *overhang, *thickness)?, json!({})),
             Part::Column { at, size, height, round } => (self.column(v(at), *size, *height, *round)?, json!({})),
+            Part::Shape(spec) => (self.ready_made(spec)?, json!({})),
             Part::Loft(spec) => self.loft_make(spec)?,
         })
     }
@@ -270,6 +296,7 @@ impl Model {
     /// What a part looks like beyond its shape: each painted face's material by its plane, and each styled edge's
     /// style by its ends, in the part's own frame (so a rebuild can put them back where they still fit).
     fn part_looks(&self, g: Id, frame: DMat4) -> Looks {
+        let shape = matches!(self.groups.get(&g).and_then(|x| x.recipe.as_ref()), Some(Recipe { part: Part::Shape(_), .. }));
         let set = self.part_groups(g);
         let back = frame.inverse();
         let key = |p: DVec3| {
@@ -279,7 +306,7 @@ impl Model {
         let faces = self
             .faces
             .iter()
-            .filter(|(_, f)| f.group.is_some_and(|x| set.contains(&x)) && f.material.is_some())
+            .filter(|(_, f)| f.group.is_some_and(|x| set.contains(&x)) && (shape || f.material.is_some()))
             .map(|(&k, f)| {
                 let n = back.transform_vector3(self.normal(k));
                 let p = back.transform_point3(self.p(f.outer[0]));
@@ -305,12 +332,20 @@ impl Model {
             return;
         }
         let back = looks.frame.inverse();
+        let shape = matches!(self.groups.get(&g).and_then(|x| x.recipe.as_ref()), Some(Recipe { part: Part::Shape(_), .. }));
         let set = self.part_groups(g);
         let ids: Vec<Id> = self.faces.iter().filter(|(_, f)| f.group.is_some_and(|x| set.contains(&x))).map(|(&k, _)| k).collect();
         for k in ids {
             let n = back.transform_vector3(self.normal(k));
             let w = n.dot(back.transform_point3(self.p(self.faces[&k].outer[0])));
-            let paint = looks.faces.iter().filter(|(m, d, _)| m.dot(n) > 0.999 && (d - w).abs() < 1e-4).map(|(_, _, mat)| mat.clone()).next();
+            let paint = if shape {
+                // another size moves every face off its old plane, and another number of sides turns them: the face that
+                // looked most nearly the same way (and of two that did, the nearer) is the one it takes after
+                let score = |(m, d, _): &&(DVec3, f64, Option<String>)| ((m.dot(n) * 1e6).round() as i64, -((d - w).abs() * 1e6).round() as i64);
+                looks.faces.iter().max_by_key(score).map(|(_, _, mat)| mat.clone())
+            } else {
+                looks.faces.iter().filter(|(m, d, _)| m.dot(n) > 0.999 && (d - w).abs() < 1e-4).map(|(_, _, mat)| mat.clone()).next()
+            };
             if let (Some(mat), Some(f)) = (paint, self.faces.get_mut(&k)) {
                 f.material = mat;
             }
@@ -373,13 +408,16 @@ impl Model {
     pub(crate) fn part_print(&self, g: Id, frame: DMat4) -> u64 {
         let back = frame.inverse();
         let set = self.part_groups(g);
+        // sizes such as 24.5 mm put a shape's corners exactly between two steps of the grid below, where a turn's last
+        // digit would tip them either way: shift the grid off them
+        let off = if matches!(self.groups.get(&g).and_then(|x| x.recipe.as_ref()), Some(Recipe { part: Part::Shape(_), .. })) { 0.137 } else { 0.0 };
         let mut pts: Vec<[i64; 3]> = self
             .vertices
             .values()
             .filter(|x| x.group.is_some_and(|k| set.contains(&k)))
             .map(|x| {
                 let p = back.transform_point3(x.p);
-                [(p.x * 1e4).round() as i64, (p.y * 1e4).round() as i64, (p.z * 1e4).round() as i64]
+                [(p.x * 1e4 + off).round() as i64, (p.y * 1e4 + off).round() as i64, (p.z * 1e4 + off).round() as i64]
             })
             .collect();
         pts.sort_unstable();
@@ -394,14 +432,13 @@ impl Model {
         h
     }
 
-    /// A moved group's recipe follows the move; one that was scaled, mirrored or tipped over is forgotten (its
-    /// settings no longer describe it).
+    /// A moved group's recipe follows the move; one that was scaled, mirrored or (a shape aside) tipped over is
+    /// forgotten (its settings no longer describe it).
     pub(crate) fn follow_recipes(&mut self, groups: &std::collections::BTreeSet<Id>, t: DMat4) {
-        let keep = rigid(t);
         for g in groups {
             let Some(grp) = self.groups.get_mut(g) else { continue };
             let Some(r) = grp.recipe.as_mut() else { continue };
-            if keep {
+            if r.part.follows(t) {
                 r.frame = (t * DMat4::from_cols_array(&r.frame)).to_cols_array();
             } else {
                 grp.recipe = None;
@@ -466,6 +503,9 @@ impl Model {
         let Some(r) = &grp.recipe else { return Ok(json!({"group": g, "kind": null})) };
         let edited = self.part_print(g, DMat4::from_cols_array(&r.frame)) != r.print;
         let mut out = json!({"group": g, "kind": r.part.kind(), "settings": r.part.settings(), "edited": edited});
+        if let Part::Shape(s) = &r.part {
+            out["shape"] = json!(s.shape);
+        }
         if r.part.assembly() {
             let named = |n: &str| self.subtree(g).iter().filter(|k| self.groups.get(k).is_some_and(|x| x.name == n)).count();
             if matches!(r.part, Part::Railing { .. }) {
@@ -481,17 +521,18 @@ impl Model {
     pub fn rebuild_part(&mut self, g: Id, set: &Map<String, Value>, force: bool) -> Result<Value> {
         self.check_unlocked(&[g])?;
         let grp = self.groups.get(&g).ok_or_else(|| anyhow!("no group {g}"))?;
-        let r = grp.recipe.clone().ok_or_else(|| anyhow!("{} wasn't made by the Wall, Stairs, Roof or Column tool, so it has no settings to change", grp.name))?;
+        let r = grp.recipe.clone().ok_or_else(|| anyhow!("{} wasn't made by the Shapes, Wall, Stairs, Roof or Column tool, so it has no settings to change", grp.name))?;
         let frame = DMat4::from_cols_array(&r.frame);
         if !force && self.part_print(g, frame) != r.print {
             bail!("{} has been edited by hand since it was made: rebuilding it would undo those edits (pass force to rebuild anyway)", grp.name);
         }
-        let kind = r.part.kind();
+        let part_was = &r.part;
+        let kind = part_was.kind();
         let mut v = serde_json::to_value(&r.part)?;
         let set = self.assembly_inputs(kind, &mut v, set, frame)?;
         for (k, x) in &set {
-            if !editable(kind).contains(&k.as_str()) {
-                bail!("a {kind} has no setting {k} (it has {})", editable(kind).join(", "));
+            if !part_was.editable().contains(&k.as_str()) {
+                bail!("a {kind} has no setting {k} (it has {})", part_was.editable().join(", "));
             }
             v[k.as_str()] = x.clone();
         }

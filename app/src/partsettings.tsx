@@ -9,11 +9,12 @@ import { LengthInput, type Run } from "./panelkit";
 import { parsePitch } from "./pitch";
 import { PROFILE_IDS, STAIR_RAILINGS } from "./assemblies";
 
-type Info = { group: number; kind: "wall" | "stairs" | "roof" | "column" | "sweep" | "railing" | "loft" | null; settings?: Record<string, number | string | boolean>; edited?: boolean; posts?: number; balusters?: number };
+type Info = { group: number; kind: "wall" | "stairs" | "roof" | "column" | "sweep" | "railing" | "loft" | "shape" | null; shape?: string; settings?: Record<string, number | string | boolean>; edited?: boolean; posts?: number; balusters?: number };
 
 const NAME_KEYS: Record<string, string> = { wall: "build.wall", stairs: "build.stairs", roof: "build.roof", column: "tool.column", sweep: "asm.sweep", railing: "asm.railing", loft: "loft.name" };
 
-export function PartSettings({ group, scene, run }: { group: number; scene: Scene; run: Run }) {
+/** `shapesOnly`: the Channel Box shows a ready-made shape's sizes and leaves the rest to Attributes */
+export function PartSettings({ group, scene, run, shapesOnly }: { group: number; scene: Scene; run: Run; shapesOnly?: boolean }) {
   const { t } = useLocale();
   const [info, setInfo] = useState<Info | null>(null);
   const [replace, setReplace] = useState(false);
@@ -26,7 +27,7 @@ export function PartSettings({ group, scene, run }: { group: number; scene: Scen
     };
   }, [group, scene]);
   useEffect(() => setReplace(false), [group]);
-  if (!info?.kind || !info.settings) return null;
+  if (!info?.kind || !info.settings || info.group !== group || (shapesOnly && info.kind !== "shape")) return null;
   const s = info.settings;
   const units = scene.units || "m";
   const set = (k: string) => (v: number | string | boolean) => {
@@ -67,7 +68,7 @@ export function PartSettings({ group, scene, run }: { group: number; scene: Scen
   );
   return (
     <div className="part-settings">
-      <div className="part-settings-title">{t("part.title").replace("{name}", () => String(t(NAME_KEYS[info.kind!])))}</div>
+      <div className="part-settings-title">{t("part.title").replace("{name}", () => String(t(info.kind === "shape" ? `shape.${info.shape}` : NAME_KEYS[info.kind!])))}</div>
       {info.edited && (
         // outside the fieldset below, which is disabled until this is ticked
         <label className="field check part-edited" title={t("part.edited.tip")}>
@@ -105,6 +106,13 @@ export function PartSettings({ group, scene, run }: { group: number; scene: Scen
           </button>
         </>
       )}
+      {info.kind === "shape" && [
+        len("width", t("sides" in s ? "shapes.diameter" : "build.f.width")),
+        ...("depth" in s ? [len("depth", t("shapes.depth"))] : []),
+        ...("height" in s ? [len("height", t("build.f.height"))] : []),
+        ...("wall" in s ? [len("wall", t("shapes.wall"))] : []),
+        ...("sides" in s ? [num("sides", t("shapes.sides"), 3, true)] : []),
+      ]}
       {info.kind === "wall" && [len("thickness", t("build.f.thickness")), len("height", t("build.f.height"))]}
       {info.kind === "stairs" && [
         len("rise", t("build.f.rise")),
