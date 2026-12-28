@@ -25,11 +25,19 @@
   above the model and a tray of folding panels on the right. **Web** has a slim
   tool rail on the left, panels that slide out from the right edge, and a status bar
   along the bottom. Change the layout on its own here.
+- **UI size** lets you choose **Standard** or **Compact** separately for
+  **Toolbar icons** and **Panel width**. Your choices stay when you switch
+  themes. If you drag an Outliner or Properties divider to resize it, each
+  panel width setting remembers its own adjustments.
 - **Icons:** load your own tool icons: image files named after the tools
   (`line.svg`, `push.png`…; **File names** lists them).
 
 **Edit colors…** on any theme makes your own. **Save as my theme…** writes a
 theme file (`.sketchskin`) to share; put one you're given in the themes folder.
+
+Open selection properties with **Window › Entity info**. In the **Vertical**
+and **Web** layouts you can also open **Properties** directly from the sidebar
+or panel rail. On a phone, open **Panels** and tap **Properties**.
 
 ## Workspaces
 

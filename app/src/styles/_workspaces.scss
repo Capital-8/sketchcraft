@@ -5,11 +5,11 @@
 
 .app {
   &.no-left {
-    grid-template-columns: 0 1fr var(--right-w, 272px);
+    grid-template-columns: 0 1fr var(--right-w, var(--right-panel-default));
   }
 
   &.no-right {
-    grid-template-columns: var(--left-w, 248px) 1fr 0;
+    grid-template-columns: var(--left-w, var(--left-panel-default)) 1fr 0;
   }
 
   &.no-left.no-right {
@@ -41,7 +41,7 @@
   }
 
   &.panels-right {
-    grid-template-columns: minmax(0, 1fr) var(--right-w, clamp(185px, 24vw, 288px));
+    grid-template-columns: minmax(0, 1fr) var(--right-w, var(--sidebar-default));
     grid-template-rows: auto minmax(0, 3fr) minmax(0, 2fr);
 
     &.no-left.no-right {
@@ -205,18 +205,15 @@
       }
 
       &[data-size="30"] .tool {
-        width: 30px;
-        height: 30px;
+        --tool-button-base: 30px;
       }
 
       &[data-size="27"] .tool {
-        width: 27px;
-        height: 27px;
+        --tool-button-base: 27px;
       }
 
       &[data-size="25"] .tool {
-        width: 25px;
-        height: 25px;
+        --tool-button-base: 25px;
       }
     }
 
@@ -353,4 +350,8 @@
     padding: 8px 8px 9px;
     white-space: nowrap;
   }
+}
+
+.app[data-panel-size="compact"]:not(.phone-ui) .panel.left > .tabs {
+  flex-wrap: wrap;
 }

@@ -93,7 +93,8 @@
   flex-wrap: wrap;
 
   .tool {
-    @include size(34px);
+    --tool-button-base: 34px;
+    @include size(var(--tool-button-size));
     border-radius: 9px;
   }
 

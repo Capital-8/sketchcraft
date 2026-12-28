@@ -80,6 +80,7 @@ export function Toolbar({
   iconStyle = "default",
   oneColumn = false,
   reserve = 0,
+  toolTrim = 0,
   grow = "down",
   grip,
 }: {
@@ -98,6 +99,7 @@ export function Toolbar({
   oneColumn?: boolean;
   /** px at the bar's right end that something else uses (the Desktop layout's buttons) */
   reserve?: number;
+  toolTrim?: number;
   /** along the top or bottom: which way extra rows of tools go when the bar is made taller (#338) */
   grow?: "up" | "down";
   /** the handle that moves a set of tools, or the whole bar (the first) off it (#627) */
@@ -111,6 +113,7 @@ export function Toolbar({
   const nav = useRef<HTMLElement>(null);
   const [room, setRoom] = useState(Infinity);
   const [tall, setTall] = useState(Infinity);
+  const [buttonSize, setButtonSize] = useState<number>();
   const [open, setOpen] = useState(false);
   // along the top or bottom: how many rows of tools (#338); drag the bar's edge, or double-click it for every tool
   const [rows, setRowsState] = useState(() => {
@@ -131,16 +134,23 @@ export function Toolbar({
 
   // how wide the model area is (the bar's parent)
   useLayoutEffect(() => {
-    const host = nav.current?.parentElement;
+    const bar = nav.current;
+    const host = bar?.parentElement;
     setRoom(Infinity);
     setTall(Infinity);
     if (!host) return;
-    const measure = () => (vertical ? setTall(host.clientHeight) : setRoom(host.clientWidth - reserve));
+    const button = bar.querySelector<HTMLElement>(".tool:not(.more)");
+    const measure = () => {
+      if (vertical) setTall(host.clientHeight);
+      else setRoom(host.clientWidth - reserve);
+      setButtonSize(vertical ? button?.offsetHeight : button?.offsetWidth);
+    };
     const ro = new ResizeObserver(measure);
     ro.observe(host);
+    if (button) ro.observe(button);
     measure();
     return () => ro.disconnect();
-  }, [vertical, reserve]);
+  }, [vertical, reserve, oneColumn, toolTrim]);
 
   // docked down the left: one column of tools when they fit the height, else two side by side
   // (like Photoshop's double-column tool bar), more on a very short window. The bar is a grid per
@@ -154,23 +164,24 @@ export function Toolbar({
     const chrome = 28 + 14 + 48; // margins top and bottom, bar padding, color chip
     for (const c of [1, 2, 3]) {
       for (const z of sizes) {
-        const need = groups.reduce((h, g) => h + Math.ceil(g.length / c) * (z + 1) + (z < 34 ? 7 : 9), chrome);
+        const height = Math.max(24, z - toolTrim);
+        const need = groups.reduce((h, g) => h + Math.ceil(g.length / c) * (height + 1) + (z < 34 ? 7 : 9), chrome);
         if (need <= tall) return { cols: c, size: z };
       }
     }
     return { cols: 4, size: sizes[sizes.length - 1] };
-  }, [vertical, oneColumn, tall, groups]);
+  }, [vertical, oneColumn, tall, groups, toolTrim]);
   // the view bar and the quick-action strip keep clear of however wide that makes the bar
   useLayoutEffect(() => {
     const host = nav.current?.parentElement;
     if (!host) return;
     host.style.setProperty("--tool-cols", String(cols));
-    host.style.setProperty("--tool-w", `${size + 1}px`);
+    host.style.setProperty("--tool-w", `${Math.max(24, size - toolTrim) + 1}px`);
     return () => {
       host.style.removeProperty("--tool-cols");
       host.style.removeProperty("--tool-w");
     };
-  }, [cols, size]);
+  }, [cols, size, toolTrim]);
 
   // which tools fit: sizes measured from the bar itself, so skins can differ
   const { shown, hidden, need, lines } = useMemo(() => {
@@ -179,9 +190,7 @@ export function Toolbar({
     const single = vertical && oneColumn;
     const space = single ? tall : room;
     if (!Number.isFinite(space)) return { shown: groups, hidden: [] as string[], need: 1, lines: [groups] };
-    const el = nav.current;
-    const btn = el?.querySelector<HTMLElement>(".tool:not(.more)");
-    const per = single ? (btn?.offsetHeight ?? 40) : (btn?.offsetWidth ?? 34) + 1;
+    const per = single ? (buttonSize || 40) : (buttonSize || 34) + 1;
     const groupPad = single ? 6 : 9;
     // bar padding, color chip, margins either side (one column: the chip, the gaps above and below)
     const chrome = single ? 48 + 56 + 50 : 14 + 44 + 32;
@@ -255,7 +264,7 @@ export function Toolbar({
     }
     if (pinned) shown.push(pinned);
     return { shown, hidden, need: Math.max(needH, hidden.length ? 2 : 1), lines: [shown] };
-  }, [groups, room, tall, vertical, oneColumn, extra.length, rows, !!children]);
+  }, [groups, room, tall, vertical, oneColumn, extra.length, rows, !!children, buttonSize]);
   const shownRows = vertical ? 1 : Math.min(rows, need);
 
   // How far up from the bottom of the model the tool bar reaches, for what floats just above it (the workspace strip,
@@ -319,7 +328,7 @@ export function Toolbar({
     if (!host || vertical || grow !== "up" || shownRows < 2) return;
     host.style.setProperty("--toolbar-h", `${nav.current!.offsetHeight}px`);
     return () => void host.style.removeProperty("--toolbar-h");
-  }, [vertical, grow, shownRows, lines.length]);
+  }, [vertical, grow, shownRows, lines.length, toolTrim]);
 
   const activeHidden = hidden.includes(tool);
   const groupEl = (g: string[], i: number) => (

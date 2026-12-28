@@ -29,10 +29,26 @@ input {
 }
 
 .app {
+  --left-panel-default: 248px;
+  --right-panel-default: 272px;
+  --sidebar-default: clamp(185px, 24vw, 288px);
+  --tray-default: clamp(240px, 22vw, 300px);
+  --desktop-tray-default: clamp(260px, 30vw, 440px);
+  --web-panel-default: 320px;
+
   display: grid;
-  grid-template-columns: var(--left-w, 248px) 1fr var(--right-w, 272px);
+  grid-template-columns: var(--left-w, var(--left-panel-default)) 1fr var(--right-w, var(--right-panel-default));
   grid-template-rows: 52px 1fr;
   height: 100%;
+}
+
+.app[data-panel-size="compact"] {
+  --left-panel-default: 200px;
+  --right-panel-default: 216px;
+  --sidebar-default: clamp(180px, 19vw, 232px);
+  --tray-default: clamp(192px, 17.6vw, 240px);
+  --desktop-tray-default: clamp(208px, 24vw, 352px);
+  --web-panel-default: 248px;
 }
 
 // Phones draw edge to edge: keep the app clear of the status bar, camera cutout and navigation buttons.
