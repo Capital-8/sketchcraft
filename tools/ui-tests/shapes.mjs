@@ -18,13 +18,17 @@ const setSize = async (name, v) => {
   await wait(300);
 };
 
+const openShapes = async () => {
+  await p.locator('[role=menubar] > .menubar-item > button[data-menu="draw"]').click();
+  await p.getByRole('menuitem', { name: /Ready-made Shapes/ }).click();
+  await p.getByTestId('shapes-panel').waitFor({ timeout: 4000 });
+};
+
 await fresh();
 await iso([0, 0, 0.5]);
 
 await story('Draw › Ready-made Shapes opens the tab', async () => {
-  await p.locator('[role=menubar] > .menubar-item > button[data-menu="draw"]').click();
-  await p.getByRole('menuitem', { name: /Ready-made Shapes/ }).click();
-  await p.getByTestId('shapes-panel').waitFor({ timeout: 4000 });
+  await openShapes();
   check((await p.locator('.shapes-grid button').count()) === 8, 'eight shapes with a picture each');
   await wait(400);
   await iso([0, 0, 0.5]);
@@ -88,6 +92,8 @@ await story('Shift places several; Escape puts it away', async () => {
 await story('every shape can be placed and is a solid', async () => {
   for (const k of ['sphere', 'pyramid', 'wedge', 'half_sphere', 'tube']) {
     await fresh();
+    await openShapes(); // (a reload goes back to the first tab)
+    await wait(400);
     await iso([0, 0, 0.5]);
     await tile(k).click();
     await click([0, 0, 0]);
