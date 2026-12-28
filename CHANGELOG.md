@@ -6,6 +6,10 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.29] - 2026-12-28
+
+The maker's version: place ready-made shapes, cut holes with them, and print just the part you picked.
+
 ### Added
 - **Ready-made shapes.** The new Shapes tab has a box, cylinder, sphere, cone, pyramid, wedge, half sphere and tube. Click
   one, click where it goes, and type its exact sizes in the Channel Box, now or later. (Refs #1020)
@@ -15,6 +19,9 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Print just one part.** With something selected, STL and 3MF export ask whether you want only that or the whole model.
   (Refs #1019)
 - **Native Windows ARM64 builds.** An installer, portable ZIP and command-line build for Windows on Arm.
+  Thanks to dimitarsp. (#1014)
+- **Smaller tools and panels.** In Themes, under UI size, make the toolbar icons, the panels or both compact, for more room
+  around your model. Each size remembers the panel widths you set. Thanks to dimitarsp. (#1031)
 - **Reports and ideas in Help › About.** The people who reported problems and suggested things are thanked there by name,
   beside those who wrote code.
 
@@ -2729,7 +2736,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.28...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.29...HEAD
+[0.3.29]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.28...v0.3.29
 [0.3.28]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.27...v0.3.28
 [0.3.27]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.26...v0.3.27
 [0.3.26]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.25...v0.3.26
