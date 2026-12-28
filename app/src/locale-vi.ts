@@ -266,6 +266,7 @@ export default {
   "hole.hole": "Lỗ",
   "hole.hint": "Chọn một hình, rồi nhấp vào chỗ cần cắt. Trên một mặt, hình sẽ đi vào trong.",
   "hole.cut": "Nhóm và cắt lỗ",
+  "hole.leftOut": "Lỗ bị bỏ qua vì chưa được cắt: {n}.",
   "hole.madeOf": "Tạo từ {n} hình. Bỏ nhóm để di chuyển hoặc thay đổi chúng.",
   "hole.ungroup": "Bỏ nhóm",
   "hole.edited": "Khối đã được sửa bằng tay sau khi cắt nên giữ nguyên như hiện tại, các hình ban đầu không trở lại.",

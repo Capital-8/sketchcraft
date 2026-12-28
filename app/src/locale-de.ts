@@ -266,6 +266,7 @@ export default {
   "hole.hole": "Loch",
   "hole.hint": "Wähle eine Form und klicke, wo sie schneidet. Auf einer Fläche geht sie hinein.",
   "hole.cut": "Gruppieren und Löcher ausschneiden",
+  "hole.leftOut": "Weggelassene Löcher, weil sie noch nicht ausgeschnitten sind: {n}.",
   "hole.madeOf": "Aus {n} Formen gemacht. Gruppierung aufheben, um sie zu verschieben oder zu ändern.",
   "hole.ungroup": "Gruppierung aufheben",
   "hole.edited": "Nach dem Schneiden von Hand verändert: Es bleibt, wie es ist, und die Formen kommen nicht zurück.",

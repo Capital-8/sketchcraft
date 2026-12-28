@@ -266,6 +266,7 @@ export default {
   "hole.hole": "Agujero",
   "hole.hint": "Elige una forma y haz clic donde corta. En una cara, entra en ella.",
   "hole.cut": "Agrupar y cortar los agujeros",
+  "hole.leftOut": "Agujeros omitidos porque aún no se han cortado: {n}.",
   "hole.madeOf": "Hecho de {n} formas. Desagrupa para moverlas o cambiarlas.",
   "hole.ungroup": "Desagrupar",
   "hole.edited": "Se modificó a mano después de cortarlo, así que queda como está y sus formas no vuelven.",

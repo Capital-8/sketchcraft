@@ -119,6 +119,14 @@ pub fn pack(m: &Model, ids: &[Id]) -> Result<Packed> {
     if let Some(id) = ids.iter().find(|id| !m.groups.contains_key(id) && !m.instances.contains_key(id)) {
         bail!("{id} isn't a group or a component: make what you want to share a group first");
     }
+    // what is looked at and what is sent both come from here, so neither has the holes (#1021)
+    if let Some(shown) = m.without_holes() {
+        let rest: Vec<Id> = ids.iter().copied().filter(|id| shown.groups.contains_key(id) || shown.instances.contains_key(id)).collect();
+        if rest.is_empty() && !ids.is_empty() {
+            bail!("only holes are picked, and a hole is not shared: pick the part it cuts too");
+        }
+        return pack(&shown, &rest);
+    }
     let mut left = Left::default();
     let tags_off: BTreeSet<&str> = m.tags.iter().filter(|(_, on)| !**on).map(|(k, _)| k.as_str()).collect();
     let mut out = plain(m, (!ids.is_empty()).then_some(ids), &tags_off, &mut left);
@@ -238,8 +246,22 @@ pub fn preview(m: &Model, ids: &[Id]) -> Result<Value> {
             Err(e) => return Err(e),
         },
     };
+    let holes = if ids.is_empty() { m.hole_count() } else {
+        // in the groups picked, and once in each component they use
+        let picked: BTreeSet<Id> = ids.iter().flat_map(|&id| m.subtree(id)).collect();
+        let mut todo: Vec<Id> = m.instances.iter().filter(|(k, i)| ids.contains(k) || i.parent.is_some_and(|p| picked.contains(&p))).map(|(_, i)| i.def).collect();
+        let mut seen = BTreeSet::new();
+        let mut n = picked.iter().filter(|g| m.groups.get(g).is_some_and(|g| g.hole)).count();
+        while let Some(id) = todo.pop() {
+            if let Some(d) = m.definitions.get(&id).filter(|_| seen.insert(id)) {
+                n += d.model.hole_count();
+                todo.extend(d.model.instances.values().map(|i| i.def));
+            }
+        }
+        n
+    };
     let picture = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(picture(&p.model, 480)?));
-    Ok(json!({"picture": picture, "faces": p.faces, "size": p.size, "bytes": p.text.len(), "left_out": left_json(&p), "names": names_in(&p.model), "consent": CONSENT, "sha256": crate::safety::sha256_hex(p.text.as_bytes())}))
+    Ok(json!({"picture": picture, "faces": p.faces, "size": p.size, "bytes": p.text.len(), "left_out": left_json(&p), "holes_left_out": holes, "names": names_in(&p.model), "consent": CONSENT, "sha256": crate::safety::sha256_hex(p.text.as_bytes())}))
 }
 
 /// The packed model from above its front corner, all of it in the picture.

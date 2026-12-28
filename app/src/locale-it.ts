@@ -266,6 +266,7 @@ export default {
   "hole.hole": "Foro",
   "hole.hint": "Scegli una forma, poi fai clic dove taglia. Su una faccia, entra al suo interno.",
   "hole.cut": "Raggruppa e taglia i fori",
+  "hole.leftOut": "Fori esclusi perché non ancora tagliati: {n}.",
   "hole.madeOf": "Fatto di {n} forme. Separa per spostarle o modificarle.",
   "hole.ungroup": "Separa",
   "hole.edited": "È stato modificato a mano dopo il taglio: resta com’è e le sue forme non tornano.",

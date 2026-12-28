@@ -236,7 +236,7 @@ impl Engine {
                 json!({"ids": ids, "hole": on})
             }
             Command::CutHoles { ids, name } => {
-                let (group, shapes) = m.with_deadline(untrusted.then_some(crate::csg::SOLID_SECONDS), |m| m.cut_holes(&ids, name))?;
+                let (group, shapes) = m.with_deadline(Some(if untrusted { crate::csg::SOLID_SECONDS } else { crate::holes::CUT_SECONDS }), |m| m.cut_holes(&ids, name, !untrusted))?;
                 json!({"group": group, "shapes": shapes})
             }
             Command::Solid { op, ids } => {

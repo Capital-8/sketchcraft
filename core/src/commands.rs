@@ -443,14 +443,23 @@ fn takes_the_result(cmd: &Command) -> bool {
             | Command::ExportPdf { .. }
             | Command::ExportIfc { .. }
             | Command::ExportDwg { .. }
-            | Command::CommunityPreview { .. }
-            | Command::CommunityPack { .. }
             | Command::Render { .. }
             | Command::RenderBlender { .. }
             | Command::Photoreal { .. }
             | Command::AnimRender { .. }
+            | Command::Animate { .. }
+            | Command::AnimExport { .. }
+            | Command::FlipbookExport { .. }
+            | Command::Blueprint { .. }
+            | Command::Section { .. }
             | Command::PrintCheck { .. }
             | Command::Quantities { .. }
+            | Command::Report { .. }
+            | Command::CutPlan { .. }
+            | Command::ExportCutDiagrams { .. }
+            | Command::ExportCutLabels { .. }
+            | Command::ExportCutList { .. }
+            | Command::ExportCnc { .. }
     )
 }
 
@@ -1561,7 +1570,12 @@ impl Engine {
                 let whole = std::mem::replace(&mut self.model, shown);
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run_lent(cmd)));
                 self.model = whole;
-                return outcome.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                let mut r = outcome.unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+                if let Some(o) = r.as_object_mut() {
+                    // told, not silent: a solid turned into a hole is missing from what was made
+                    o.insert("holes_left_out".into(), json!(self.model.hole_count()));
+                }
+                return Ok(r);
             }
         }
         self.run_lent(cmd)

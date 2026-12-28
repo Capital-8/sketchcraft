@@ -265,6 +265,7 @@ export default {
   "hole.hole": "Hole",
   "hole.hint": "Pick a shape, then click where it cuts. On a face, it goes into it.",
   "hole.cut": "Group and cut the holes",
+  "hole.leftOut": "Holes left out because they are not cut yet: {n}.",
   "hole.madeOf": "Made of {n} shapes. Ungroup to move or change them.",
   "hole.ungroup": "Ungroup",
   "hole.edited": "It was reshaped by hand after it was cut, so it stays as it is and its shapes are not brought back.",

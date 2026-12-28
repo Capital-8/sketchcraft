@@ -20,6 +20,8 @@ pub(crate) const HOLE_LOOK: f32 = 0.3;
 const MAX_KEPT: usize = 200_000;
 const MAX_NESTED: usize = 6;
 const MAX_SHAPES: usize = 1000;
+/// How long a person's own cut may take: the window waits for it, and a very detailed one also fills the memory.
+pub(crate) const CUT_SECONDS: std::time::Duration = std::time::Duration::from_secs(90);
 
 /// The shapes a cut group was made of. Ids are places in these lists: a face's corners and an edge's ends in `points`,
 /// their group in `groups`.
@@ -117,8 +119,14 @@ pub(crate) fn lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<K
 }
 
 impl Model {
+    /// Any group marked as a hole, in the model or in a component.
     pub(crate) fn has_holes(&self) -> bool {
-        self.groups.values().any(|g| g.hole)
+        self.groups.values().any(|g| g.hole) || self.definitions.values().any(|d| d.model.has_holes())
+    }
+
+    /// How many holes are not cut yet, those in components counted once.
+    pub(crate) fn hole_count(&self) -> usize {
+        self.groups.values().filter(|g| g.hole).count() + self.definitions.values().map(|d| d.model.hole_count()).sum::<usize>()
     }
 
     /// Mark groups as holes, or as solids again. A hole must be a closed solid of its own.
@@ -147,8 +155,8 @@ impl Model {
         csg::solid_polys(self, id)
     }
 
-    /// Without its holes: what exports and renders take. None when it has none.
-    pub(crate) fn without_holes(&self) -> Option<Model> {
+    /// Without its holes, those in components too: what exports, renders and other programs take. None when it has none.
+    pub fn without_holes(&self) -> Option<Model> {
         if !self.has_holes() {
             return None;
         }
@@ -162,33 +170,47 @@ impl Model {
         let lost = |g: &Option<Id>| g.is_some_and(|g| gone.contains(&g));
         m.faces.retain(|_, f| !lost(&f.group));
         m.edges.retain(|_, e| !lost(&e.group));
-        m.vertices.retain(|_, v| !lost(&v.group));
+        // (in a damaged file something that stays may use a hole's corner: that corner stays with it)
+        let used: BTreeSet<Id> = m.edges.values().flat_map(|e| [e.a, e.b]).chain(m.faces.values().flat_map(|f| f.loops().flatten().copied())).filter(|v| m.vertices.get(v).is_some_and(|v| lost(&v.group))).collect();
+        m.vertices.retain(|k, v| !lost(&v.group) || used.contains(k));
+        for k in &used {
+            m.vertices.get_mut(k).unwrap().group = None;
+        }
         m.instances.retain(|_, i| !lost(&i.parent));
         m.groups.retain(|k, _| !gone.contains(k));
+        for d in m.definitions.values_mut() {
+            if let Some(shown) = d.model.without_holes() {
+                d.model = Arc::new(shown);
+            }
+        }
         Some(m)
     }
 
     /// The solids a lone hole goes through, among the groups beside it.
     fn solids_under(&mut self, hole: Id) -> Vec<Id> {
-        let reach = |m: &Model, g: Id| {
-            m.vertices.values().filter(|v| v.group == Some(g)).fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(lo, hi), v| (lo.min(v.p), hi.max(v.p)))
-        };
-        let (lo, hi) = reach(self, hole);
+        let mut reach: BTreeMap<Id, (DVec3, DVec3)> = BTreeMap::new();
+        for v in self.vertices.values() {
+            if let Some(g) = v.group {
+                let r = reach.entry(g).or_insert((v.p, v.p));
+                *r = (r.0.min(v.p), r.1.max(v.p));
+            }
+        }
+        let Some(&(lo, hi)) = reach.get(&hole) else { return Vec::new() };
         let parent = self.groups[&hole].parent;
         let beside: Vec<Id> = self.groups.iter().filter(|(&k, g)| k != hole && !g.hole && !g.locked && g.parent == parent && self.group_visible(Some(k))).map(|(&k, _)| k).collect();
         let near: Vec<Id> = beside
             .into_iter()
             .filter(|&k| {
-                let (a, b) = reach(self, k);
-                (a + DVec3::splat(1e-6)).cmplt(hi).all() && (lo + DVec3::splat(1e-6)).cmplt(b).all()
+                reach.get(&k).is_some_and(|&(a, b)| (a + DVec3::splat(1e-6)).cmplt(hi).all() && (lo + DVec3::splat(1e-6)).cmplt(b).all())
             })
             .collect();
         near.into_iter().filter(|&k| self.lone_solid(k).is_ok()).collect()
     }
 
     /// Join the solids among `ids` and cut the holes out of them, as one group that remembers them all. Only holes
-    /// picked: the one solid they go through is found.
-    pub(crate) fn cut_holes(&mut self, ids: &[Id], name: Option<String>) -> Result<(Id, usize)> {
+    /// picked: the one solid they go through is found. `roomy`: a person's own call, which may be more detailed than an
+    /// agent's.
+    pub(crate) fn cut_holes(&mut self, ids: &[Id], name: Option<String>, roomy: bool) -> Result<(Id, usize)> {
         let ids: Vec<Id> = ids.iter().copied().collect::<BTreeSet<Id>>().into_iter().collect();
         if let Some(id) = ids.iter().find(|id| !self.groups.contains_key(id)) {
             bail!("{id} is not a group: only groups can be cut");
@@ -224,7 +246,7 @@ impl Model {
         }
         let shapes = self.remember(&all)?;
         let old = self.groups[&solids[0]].clone();
-        let made = self.cut_out(&parts, solids.len(), name.as_deref().unwrap_or(&old.name))?;
+        let made = self.cut_out(&parts, solids.len(), name.as_deref().unwrap_or(&old.name), roomy)?;
         self.delete(&all)?;
         let g = self.groups.get_mut(&made).unwrap();
         (g.parent, g.tag) = (parent, old.tag);
@@ -239,20 +261,36 @@ impl Model {
     /// The solid tools take points a few hundredths of a millimetre apart as one, which suits a building and not a part
     /// for a 3D printer: the thin pieces a round cutter makes there fall together and leave gaps. So the work is done
     /// enlarged, and if the result still isn't closed, once more at other sizes, where the pieces fall differently.
-    fn cut_out(&mut self, parts: &[Vec<csg::Poly>], solids: usize, name: &str) -> Result<Id> {
+    fn cut_out(&mut self, parts: &[Vec<csg::Poly>], solids: usize, name: &str, roomy: bool) -> Result<Id> {
         let (lo, hi) = parts.iter().flatten().flat_map(|p| &p.pts).fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
         let middle = (lo + hi) / 2.0;
         let fit = (8.0 / (hi - lo).max_element().max(1e-6)).max(1.0);
-        for k in [fit, fit * 3.7, fit * 0.31, fit * 13.0] {
+        // the holes are joined first and cut in one go, which is many times quicker with a lot of them; one after another
+        // is for shapes that don't come out closed that way
+        let sizes = [fit, fit * 3.7, fit * 0.31, fit * 13.0];
+        let joined = sizes.iter().map(|&k| (k, true));
+        let single = sizes.iter().map(|&k| (k, false)).filter(|_| parts.len() - solids > 1);
+        for (k, together) in joined.chain(single) {
             self.check_deadline()?;
             let sized = |p: &Vec<csg::Poly>| p.iter().filter_map(|p| csg::Poly::new(p.pts.iter().map(|&x| (x - middle) * k).collect(), p.material.clone())).collect::<Vec<_>>();
             let mut whole = sized(&parts[0]);
             for p in &parts[1..solids] {
-                whole = csg::boolean_for(self, whole, sized(p), Op::Union)?;
+                whole = csg::boolean_sized(self, whole, sized(p), Op::Union, roomy)?;
             }
             let before = csg::volume(&whole);
-            for p in &parts[solids..] {
-                whole = csg::boolean_for(self, whole, sized(p), Op::Subtract)?;
+            let mut cutters: Vec<Vec<csg::Poly>> = parts[solids..].iter().map(&sized).collect();
+            while together && cutters.len() > 1 {
+                // in pairs, so that each piece is gone through a few times and not once for every hole
+                let mut pairs = std::mem::take(&mut cutters).into_iter();
+                while let Some(a) = pairs.next() {
+                    cutters.push(match pairs.next() {
+                        Some(b) => csg::boolean_sized(self, a, b, Op::Union, roomy)?,
+                        None => a,
+                    });
+                }
+            }
+            for p in cutters {
+                whole = csg::boolean_sized(self, whole, p, Op::Subtract, roomy)?;
             }
             let after = if whole.is_empty() { 0.0 } else { csg::volume(&whole) };
             if after <= before * 1e-9 {
@@ -262,6 +300,7 @@ impl Model {
                 bail!("the holes don't go into the solids picked, so there is nothing to cut");
             }
             let made = csg::to_group(self, &whole, name)?;
+            self.straighten(made)?;
             for v in self.vertices.values_mut().filter(|v| v.group == Some(made)) {
                 v.p = v.p / k + middle;
             }
@@ -275,6 +314,82 @@ impl Model {
         bail!("the shapes touch in a way that leaves the result open: move one a little and try again")
     }
 
+    /// Take out the points a cut leaves along straight edges: where every face that uses a point runs straight on
+    /// through it, it is no corner. They break an edge into many, and thin triangles between them show as lines.
+    fn straighten(&mut self, g: Id) -> Result<()> {
+        const OFF: f64 = 2e-5; // the solid tools put a point on an edge from this near
+        let faces: Vec<Id> = self.faces.iter().filter(|(_, f)| f.group == Some(g)).map(|(&k, _)| k).collect();
+        let loops: Vec<Vec<Id>> = faces.iter().flat_map(|k| self.faces[k].loops().cloned()).collect();
+        let at = |v: &Id| self.vertices[v].p;
+        let on_line = |p: DVec3, a: DVec3, b: DVec3| {
+            let d = b - a;
+            let t = (p - a).dot(d) / d.length_squared();
+            t > 0.0 && t < 1.0 && (a + d * t).distance(p) <= OFF
+        };
+        // (a corner anywhere is a corner everywhere: the faces along an edge keep the same points)
+        let mut corners: BTreeSet<Id> = BTreeSet::new();
+        for l in &loops {
+            let n = l.len();
+            corners.extend((0..n).filter(|&i| !on_line(at(&l[i]), at(&l[(i + n - 1) % n]), at(&l[(i + 1) % n]))).map(|i| l[i]));
+        }
+        loop {
+            self.check_deadline()?;
+            // what goes must also be on the whole edge that is left, or a gentle curve would be cut short
+            let before = corners.len();
+            for l in &loops {
+                let kept: Vec<usize> = (0..l.len()).filter(|&i| corners.contains(&l[i])).collect();
+                if kept.len() < 3 {
+                    corners.extend(l);
+                    continue;
+                }
+                for (j, &from) in kept.iter().enumerate() {
+                    let to = kept[(j + 1) % kept.len()];
+                    let mut i = (from + 1) % l.len();
+                    while i != to {
+                        if !on_line(at(&l[i]), at(&l[from]), at(&l[to])) {
+                            corners.insert(l[i]);
+                        }
+                        i = (i + 1) % l.len();
+                    }
+                }
+            }
+            if corners.len() == before {
+                break;
+            }
+        }
+        let gone: BTreeSet<Id> = loops.iter().flatten().copied().filter(|v| !corners.contains(v)).collect();
+        if gone.is_empty() {
+            return Ok(());
+        }
+        let pair = |a: Id, b: Id| (a.min(b), a.max(b));
+        let mut old: BTreeMap<(Id, Id), Edge> = BTreeMap::new();
+        self.edges.retain(|_, e| {
+            let goes = gone.contains(&e.a) || gone.contains(&e.b);
+            if goes {
+                old.insert(pair(e.a, e.b), e.clone());
+            }
+            !goes
+        });
+        let mut made: BTreeSet<(Id, Id)> = BTreeSet::new();
+        for l in &loops {
+            let n = l.len();
+            for i in (0..n).filter(|&i| corners.contains(&l[i]) && !corners.contains(&l[(i + 1) % n])) {
+                let end = (1..=n).map(|j| l[(i + j) % n]).find(|v| corners.contains(v)).unwrap_or(l[i]);
+                if let Some(e) = old.get(&pair(l[i], l[(i + 1) % n])).filter(|_| made.insert(pair(l[i], end))) {
+                    let id = self.new_id();
+                    self.edges.insert(id, Edge { a: l[i], b: end, ..e.clone() });
+                }
+            }
+        }
+        for k in &faces {
+            let f = self.faces.get_mut(k).unwrap();
+            f.outer.retain(|v| corners.contains(v));
+            f.holes.iter_mut().for_each(|h| h.retain(|v| corners.contains(v)));
+        }
+        self.vertices.retain(|k, _| !gone.contains(k));
+        Ok(())
+    }
+
     fn remember(&self, ids: &[Id]) -> Result<Shapes> {
         let place: BTreeMap<Id, Id> = ids.iter().enumerate().map(|(i, &g)| (g, i as Id)).collect();
         let at = |g: &Option<Id>| g.and_then(|g| place.get(&g).copied());
@@ -286,10 +401,12 @@ impl Model {
                 out.points.push((v.p.to_array(), g));
             }
         }
-        let on = |l: &[Id]| l.iter().map(|v| points[v]).collect::<Vec<Id>>();
+        // (only a damaged file has a shape using another one's corner)
+        let point = |v: &Id| points.get(v).copied().ok_or_else(|| anyhow::anyhow!("one of the shapes shares corners with something else: explode it and group it again, then cut"));
+        let on = |l: &[Id]| l.iter().map(point).collect::<Result<Vec<Id>>>();
         for e in self.edges.values() {
             if let Some(g) = at(&e.group) {
-                out.edges.push(Edge { a: points[&e.a], b: points[&e.b], group: Some(g), ..e.clone() });
+                out.edges.push(Edge { a: point(&e.a)?, b: point(&e.b)?, group: Some(g), ..e.clone() });
             }
         }
         for f in self.faces.values() {
@@ -299,7 +416,7 @@ impl Model {
                         out.colors.insert(n.clone(), m.color);
                     }
                 }
-                out.faces.push(Face { outer: on(&f.outer), holes: f.holes.iter().map(|h| on(h)).collect(), group: Some(g), ..f.clone() });
+                out.faces.push(Face { outer: on(&f.outer)?, holes: f.holes.iter().map(|h| on(h)).collect::<Result<_>>()?, group: Some(g), ..f.clone() });
             }
         }
         for id in ids {

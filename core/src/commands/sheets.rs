@@ -1237,7 +1237,9 @@ impl Engine {
     /// What a trim or extend of `item` cuts to: the other line work on its sheet, the edges of the sheet's viewports,
     /// and (when `use_model`) the lines each viewport draws of the model, cut to its frame.
     fn boundaries(&self, sheet: Id, item: Id, use_model: bool) -> Boundaries {
-        let m = &self.model;
+        // (holes left out, as on the sheet: what is drawn here is kept for it)
+        let cut = if use_model { self.model.without_holes() } else { None };
+        let m = cut.as_ref().unwrap_or(&self.model);
         let mut b = Boundaries { curves: Vec::new(), paper: 0, model: 0, frames: 0, notes: Vec::new() };
         let mut vps: Vec<(i32, Id, &Viewport)> = Vec::new();
         for (id, i) in &m.sheet_items {

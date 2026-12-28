@@ -288,3 +288,129 @@ fn any_small_shape_cuts_any_other_clean() {
         }
     }
 }
+
+#[test]
+fn drawings_sections_and_lists_leave_a_hole_out() {
+    let made = |hole: bool| {
+        let mut e = Engine::new();
+        shape(&mut e, "box", [0.0, 0.0, 0.0], 0.6, 0.4, 0.08, false);
+        // (the sheet first: its views are framed around what is there)
+        ok(&mut e, json!({"cmd": "sheets", "pages": [{"title": "A", "viewports": [{"view": "top"}, {"view": "iso"}]}]}));
+        let sheet = *e.model.sheets.keys().next().unwrap();
+        if hole {
+            shape(&mut e, "cylinder", [0.0, 0.0, 0.0], 0.16, 0.0, 0.14, true);
+        }
+        // the kept drawing, the one an export would print
+        let page = e.sheet_page(sheet).unwrap();
+        assert!(page.items == e.sheet_page_fresh(sheet).unwrap().items);
+        let cut = ok(&mut e, json!({"cmd": "section", "origin": [0, 0, 0.04], "normal": [0, 0, 1]}));
+        let rows = ok(&mut e, json!({"cmd": "report"}))["rows"].as_array().unwrap().len();
+        assert_eq!(e.model.groups.len(), if hole { 2 } else { 1 }, "the model keeps it");
+        (page.items, cut, rows)
+    };
+    let (plain, with) = (made(false), made(true));
+    assert!(plain.0 == with.0, "the sheet shows the hole");
+    assert!(plain.1["fill"].as_array().is_some_and(|f| !f.is_empty()));
+    assert_eq!(plain.1["fill"], with.1["fill"]);
+    assert_eq!(plain.2, with.2);
+}
+
+#[test]
+fn a_hole_in_a_component_is_left_out_too() {
+    let mut e = Engine::new();
+    let a = shape(&mut e, "box", [0.0, 0.0, 0.0], 0.06, 0.04, 0.008, false);
+    let c = ok(&mut e, json!({"cmd": "make_component", "ids": [a], "name": "Plate"}))["instance"].clone();
+    let plain = stl(&mut e, vec![]);
+    ok(&mut e, json!({"cmd": "edit", "id": c}));
+    shape(&mut e, "cylinder", [0.0, 0.0, 0.0], 0.016, 0.0, 0.014, true);
+    ok(&mut e, json!({"cmd": "close"}));
+    assert!(e.model.definitions.values().any(|d| d.model.groups.values().any(|g| g.hole)));
+    assert_eq!(stl(&mut e, vec![]), plain);
+    let r = ok(&mut e, json!({"cmd": "report"}));
+    assert_eq!(r["holes_left_out"], 1, "and says so");
+    let c = *e.model.instances.keys().next().unwrap();
+    assert_eq!(ok(&mut e, json!({"cmd": "community_preview", "ids": [c]}))["holes_left_out"], 1);
+    assert!(e.model.definitions.values().any(|d| d.model.groups.values().any(|g| g.hole)), "the model keeps it");
+}
+
+#[test]
+fn a_damaged_file_whose_shapes_share_corners_is_no_crash() {
+    let mut e = Engine::new();
+    let a = shape(&mut e, "box", [0.0, 0.0, 0.0], 0.06, 0.04, 0.008, false) as u32;
+    let b = shape(&mut e, "box", [0.0, 0.0, 0.0], 0.01, 0.01, 0.02, true) as u32;
+    // the plate's faces now stand on the hole's corners
+    for v in e.model.vertices.values_mut().filter(|v| v.group == Some(a)) {
+        v.group = Some(b);
+    }
+    stl(&mut e, vec![]);
+    assert!(e.model.without_holes().unwrap().vertices.values().all(|v| v.group != Some(b)));
+    ok(&mut e, json!({"cmd": "quantities"}));
+    let r = e.exec_json(&json!({"cmd": "cut_holes", "ids": [a, b]}).to_string());
+    assert!(!r["error"].as_str().unwrap_or_default().contains("bug"), "{r}");
+}
+
+#[test]
+fn a_plate_with_many_round_holes_is_cut() {
+    let mut e = Engine::new();
+    let mut ids = vec![shape(&mut e, "box", [0.0, 0.0, 0.0], 0.06, 0.05, 0.004, false)];
+    for i in 0..20 {
+        let at = [-0.024 + 0.012 * (i % 5) as f64, -0.018 + 0.012 * (i / 5) as f64, -0.001];
+        ids.push(ok(&mut e, json!({"cmd": "shape", "shape": "cylinder", "at": at, "width": 0.006, "height": 0.006, "sides": 128, "hole": true}))["group"].as_u64().unwrap());
+    }
+    ok(&mut e, json!({"cmd": "cut_holes", "ids": ids}));
+}
+
+#[test]
+fn what_is_shared_is_what_was_looked_at() {
+    let mut e = Engine::new();
+    let a = shape(&mut e, "box", [0.0, 0.0, 0.0], 0.06, 0.04, 0.008, false) as u32;
+    let b = shape(&mut e, "cylinder", [0.0, 0.0, 0.0], 0.016, 0.0, 0.014, true) as u32;
+    let send = |e: &Engine, ids: &[u32]| sketchcraft::community::submission(&e.model, ids, "Plate", "", "Pat", sketchcraft::community::CONSENT);
+    for ids in [vec![], vec![a], vec![a, b]] {
+        let look = ok(&mut e, json!({"cmd": "community_preview", "ids": ids}));
+        let sent = send(&e, &ids).unwrap();
+        assert_eq!((&look["sha256"], &sent["faces"]), (&sent["sha256"], &json!(6)), "{ids:?}");
+    }
+    assert!(send(&e, &[b]).unwrap_err().to_string().contains("only holes"));
+}
+
+#[test]
+fn a_cut_part_has_no_needless_points() {
+    let mut e = Engine::new();
+    let a = shape(&mut e, "box", [0.0, 0.0, 0.0], 2.0, 1.3, 0.16, false);
+    let b = shape(&mut e, "box", [0.0, 0.57, 0.16], 2.0, 0.16, 1.1, false);
+    let mut ids = vec![a, b];
+    for x in [-0.65, 0.65] {
+        ids.push(ok(&mut e, json!({"cmd": "shape", "shape": "cylinder", "at": [x, -0.25, -0.1], "width": 0.34, "height": 0.36, "sides": 64, "hole": true}))["group"].as_u64().unwrap());
+    }
+    ok(&mut e, json!({"cmd": "cut_holes", "ids": ids}));
+    // an L with two round holes: 12 corners and 4 rings of 64; 18 straight edges, the rings, and the lines down the walls
+    assert_eq!(e.model.vertices.len(), 12 + 4 * 64);
+    assert_eq!(e.model.edges.len(), 18 + 4 * 64 + 2 * 64);
+    assert_eq!(e.model.faces.len(), 8 + 2 * 64);
+}
+
+#[test]
+fn a_cavity_that_touches_a_face_is_still_a_solid() {
+    let mut e = Engine::new();
+    let a = shape(&mut e, "box", [0.0, 0.0, 0.0], 40.0, 40.0, 20.0, false);
+    let h = ok(&mut e, json!({"cmd": "shape", "shape": "sphere", "at": [-15, 15, 0], "width": 3, "height": 10, "sides": 8, "hole": true}))["group"].clone();
+    ok(&mut e, json!({"cmd": "cut_holes", "ids": [a, h]}));
+    let r = ok(&mut e, json!({"cmd": "check_solid"}));
+    assert_eq!(r["solid"], true, "{r}");
+    // and a small box turned inside out beside a tall one is still found, though it stands within the bounds of both
+    let mut e = Engine::new();
+    ok(&mut e, json!({"cmd": "begin_group", "name": "L"}));
+    ok(&mut e, json!({"cmd": "polygon", "points": [[0, 0, 0], [4, 0, 0], [4, 1, 0], [1, 1, 0], [1, 4, 0], [0, 4, 0]]}));
+    let f = *e.model.faces.keys().next().unwrap();
+    ok(&mut e, json!({"cmd": "pushpull", "face": f, "distance": 3}));
+    let before: std::collections::BTreeSet<u32> = e.model.faces.keys().copied().collect();
+    ok(&mut e, json!({"cmd": "polygon", "points": [[2, 2, 0], [3, 2, 0], [3, 3, 0], [2, 3, 0]]}));
+    let f = *e.model.faces.keys().find(|k| !before.contains(k)).unwrap();
+    ok(&mut e, json!({"cmd": "pushpull", "face": f, "distance": 1}));
+    ok(&mut e, json!({"cmd": "end_group"}));
+    assert_eq!(ok(&mut e, json!({"cmd": "check_solid"}))["solid"], true);
+    let small: Vec<u32> = e.model.faces.keys().copied().filter(|k| !before.contains(k)).collect();
+    ok(&mut e, json!({"cmd": "reverse", "ids": small}));
+    assert_eq!(ok(&mut e, json!({"cmd": "check_solid"}))["inward_shells"].as_array().unwrap().len(), 1);
+}

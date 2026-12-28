@@ -266,6 +266,7 @@ export default {
   "hole.hole": "Gat",
   "hole.hint": "Kies een vorm en klik waar die snijdt. Op een vlak gaat die erin.",
   "hole.cut": "Groeperen en gaten uitsnijden",
+  "hole.leftOut": "Gaten weggelaten omdat ze nog niet zijn uitgesneden: {n}.",
   "hole.madeOf": "Gemaakt van {n} vormen. Hef de groep op om ze te verplaatsen of te wijzigen.",
   "hole.ungroup": "Groep opheffen",
   "hole.edited": "Na het snijden met de hand gewijzigd: het blijft zoals het is en de vormen komen niet terug.",

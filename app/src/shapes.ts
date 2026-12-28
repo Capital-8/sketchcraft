@@ -17,7 +17,7 @@ const START: Record<string, number> = { mm: 0.02, cm: 0.02, in: 0.0254, ft: 0.30
 /** How wide a new shape is, in metres: a round number in the model's units (20 mm, 1 in, 1 ft, 1 m), ten times more or
  *  less until it can be seen where it goes. `perPixel`: metres to one pixel of the screen there. */
 export function startSize(units: string, perPixel: number): number {
-  let s = START[units] ?? 1;
+  let s = Object.hasOwn(START, units) ? START[units] : 1; // the units come from the file
   if (!(perPixel > 0) || !Number.isFinite(perPixel)) return s;
   while (s / perPixel < 24 && s < 1000) s *= 10;
   while (s / perPixel > 700 && s > 0.001) s /= 10;

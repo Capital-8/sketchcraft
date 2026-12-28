@@ -266,6 +266,7 @@ export default {
   "hole.hole": "Furo",
   "hole.hint": "Escolha uma forma e clique onde ela corta. Numa face, ela entra nela.",
   "hole.cut": "Agrupar e cortar os furos",
+  "hole.leftOut": "Furos deixados de fora porque ainda não foram cortados: {n}.",
   "hole.madeOf": "Feito de {n} formas. Desagrupe para mover ou alterar.",
   "hole.ungroup": "Desagrupar",
   "hole.edited": "Foi alterado à mão depois do corte, por isso fica como está e as formas não voltam.",

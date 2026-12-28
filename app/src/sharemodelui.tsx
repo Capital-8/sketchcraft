@@ -170,6 +170,7 @@ export function ShareModelDialog({ units, picked, onClose, onToast, onLighten }:
               {t("cm.numbers").replace("{size}", () => sizeText(look.size, units)).replace("{faces}", () => look.faces.toLocaleString())}
               {look.left.length > 0 && <> {t("cm.stays").replace("{list}", () => look.left.map(([k, n]) => `${t(`cm.left.${k}`)} (${n})`).join(", "))}</>}
               {look.left.some(([k]) => k === "pictures") && <> {t("cm.colours")}</>}
+              {look.holes > 0 && <> {t("hole.leftOut").replace("{n}", () => String(look.holes))}</>}
             </p>
           )}
           {look && look.names.length > 0 && (
