@@ -38,6 +38,8 @@ The maker's version: place ready-made shapes, cut holes with them, and print jus
   not solid. (Refs #1021)
 - **A hollow that touches the outside is no mistake.** The solid check could call such a part not solid, and Fix model could
   turn the hollow inside out. (Refs #1021)
+- **A damaged file no longer stops the solid check.** A face without corners made the solid check, Print check and Fix model
+  fail; now they skip it.
 - **Simplify after opening a heavy file.** The window that offers to simplify it could open with nothing to work on, show an
   error and say "Counting triangles…" for good. It now always works on the model you opened. Thanks to Praveenduddu. (#1012)
 - **Painted corners in quick pictures.** Colours painted on corners came out darker there than in the view.

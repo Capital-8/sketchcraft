@@ -414,3 +414,53 @@ fn a_cavity_that_touches_a_face_is_still_a_solid() {
     ok(&mut e, json!({"cmd": "reverse", "ids": small}));
     assert_eq!(ok(&mut e, json!({"cmd": "check_solid"}))["inward_shells"].as_array().unwrap().len(), 1);
 }
+
+/// Copy every face of `of` into the same group, moved by `by`, inside out if `flip`.
+fn copy_shell(e: &mut Engine, of: &[u32], by: [f64; 3], flip: bool) {
+    let mut to = std::collections::BTreeMap::new();
+    let m = &mut e.model;
+    let mut next = *m.faces.keys().chain(m.edges.keys()).chain(m.vertices.keys()).max().unwrap() + 1_000;
+    let mut id = || {
+        next += 1;
+        next
+    };
+    for f in of {
+        let mut f = m.faces[f].clone();
+        for v in f.outer.iter_mut().chain(f.holes.iter_mut().flatten()) {
+            *v = *to.entry(*v).or_insert_with(|| {
+                let mut w = m.vertices[v].clone();
+                w.p += glam::DVec3::from(by);
+                let k = id();
+                m.vertices.insert(k, w);
+                k
+            });
+        }
+        if flip {
+            f.outer.reverse();
+            f.holes.iter_mut().for_each(|h| h.reverse());
+        }
+        m.faces.insert(id(), f);
+    }
+}
+
+#[test]
+fn a_shell_and_its_inside_out_copy_are_no_solid() {
+    let mut e = Engine::new();
+    shape(&mut e, "box", [0.0, 0.0, 0.0], 2.0, 2.0, 2.0, false);
+    let all: Vec<u32> = e.model.faces.keys().copied().collect();
+    copy_shell(&mut e, &all, [0.0; 3], true);
+    let r = ok(&mut e, json!({"cmd": "check_solid"}));
+    assert_eq!((r["solid"].as_bool(), r["inward_shells"].as_array().unwrap().len()), (Some(false), 1), "{r}");
+}
+
+#[test]
+fn a_face_without_corners_is_no_crash() {
+    for cmd in ["check_solid", "print_check", "fix_model"] {
+        let mut e = Engine::new();
+        shape(&mut e, "box", [0.0, 0.0, 0.0], 2.0, 2.0, 2.0, false);
+        let mut f = e.model.faces.values().next().unwrap().clone();
+        f.outer.clear();
+        e.model.faces.insert(90_000, f);
+        ok(&mut e, json!({"cmd": cmd}));
+    }
+}

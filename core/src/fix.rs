@@ -185,7 +185,7 @@ impl Model {
         let mut locked: HashMap<Option<Id>, bool> = HashMap::new();
         self.faces
             .iter()
-            .filter(|(_, f)| scope.has(f.group))
+            .filter(|(_, f)| scope.has(f.group) && !f.outer.is_empty()) // (a damaged file can hold a face with no corners)
             .filter(|(_, f)| !*locked.entry(f.group).or_insert_with(|| self.locked_by(f.group).is_some()))
             .map(|(&id, _)| id)
             .collect()
@@ -268,10 +268,11 @@ impl Model {
         }
         // shells that face inward
         let comp = components(&self.faces, &uses, &faces);
-        for shell in comp.values_by_shell() {
-            if self.shell_closed(&shell, &uses) && self.shell_consistent(&shell, &uses) {
-                let v = self.shell_volume(&shell, &BTreeSet::new());
-                if v < -1e-12 && !self.shell_nested(&shell, &comp, &uses) {
+        let shells = Shells::new(self, &comp, &uses);
+        for (i, shell) in shells.of.iter().enumerate() {
+            if shells.closed[i] && self.shell_consistent(shell, &uses) {
+                let v = self.shell_volume(shell, &BTreeSet::new());
+                if v < -1e-12 && !self.shell_nested(i, &shells) {
                     out.inward_shells.push(Spot { id: shell[0], at: self.face_spot(shell[0]) });
                 }
             }
@@ -326,39 +327,37 @@ impl Model {
             .sum()
     }
 
-    /// A closed shell inside the bounding box of another closed shell with positive volume is taken to be a cavity.
-    fn shell_nested(&self, shell: &[Id], comp: &Components, uses: &BTreeMap<Key, Vec<Use>>) -> bool {
-        let (lo, hi) = self.shell_bounds(shell);
-        let me = comp.of.get(&shell[0]).copied();
-        comp.values_by_shell().iter().any(|other| {
-            let id = comp.of.get(&other[0]).copied();
-            if id == me || self.faces[&other[0]].group != self.faces[&shell[0]].group || !self.shell_closed(other, uses) {
+    /// Is closed shell `i` a cavity in another one? One well inside the bounding box of another is taken to be.
+    fn shell_nested(&self, i: usize, shells: &Shells) -> bool {
+        let (lo, hi) = shells.bounds[i];
+        let group = self.faces[&shells.of[i][0]].group;
+        (0..shells.of.len()).any(|o| {
+            if o == i || !shells.closed[o] || self.faces[&shells.of[o][0]].group != group {
                 return false;
             }
-            let (olo, ohi) = self.shell_bounds(other);
+            let (olo, ohi) = shells.bounds[o];
             if olo.cmplt(lo).all() && ohi.cmpgt(hi).all() {
                 return true;
             }
             // one that touches the outside of its solid (a round hole that just reaches a face) is a cavity too, but its
-            // box says nothing: a thing turned inside out may stand on the same ground beside it. So: is it in there?
+            // box says nothing: a thing turned inside out may stand on the same ground beside it. So: is it in there, and
+            // smaller? (the same shell twice, once inside out, leaves nothing)
             let near = DVec3::splat((ohi - olo).max_element() * 1e-6);
-            (olo - near).cmple(lo).all() && (ohi + near).cmpge(hi).all() && self.shell_holds(other, (lo + hi) / 2.0)
+            if !((olo - near).cmple(lo).all() && (ohi + near).cmpge(hi).all()) || self.over_deadline() {
+                return false; // (out of time: the commands that ask say so)
+            }
+            let (volume, triangles) = shells.solid[o].get_or_init(|| (self.shell_volume(&shells.of[o], &BTreeSet::new()).abs(), self.shell_triangles(&shells.of[o])));
+            self.shell_volume(&shells.of[i], &BTreeSet::new()).abs() < volume * (1.0 - 1e-6) && holds(triangles, (lo + hi) / 2.0)
         })
     }
 
-    /// Is `p` inside this closed shell? By how much of the view around `p` its faces fill, all of it or none.
-    fn shell_holds(&self, shell: &[Id], p: DVec3) -> bool {
-        let mut seen = 0.0;
-        for f in shell {
+    fn shell_triangles(&self, shell: &[Id]) -> Vec<[DVec3; 3]> {
+        let of = |f: &Id| {
             let f = &self.faces[f];
             let (outer, holes) = (self.pts(&f.outer), f.holes.iter().map(|h| self.pts(h)).collect::<Vec<_>>());
-            for [a, b, c] in geom::triangulate(&outer, &holes, geom::newell_raw(&outer).normalize_or_zero()) {
-                let (a, b, c) = (a - p, b - p, c - p);
-                let (la, lb, lc) = (a.length(), b.length(), c.length());
-                seen += 2.0 * a.dot(b.cross(c)).atan2(la * lb * lc + a.dot(b) * lc + b.dot(c) * la + c.dot(a) * lb);
-            }
-        }
-        seen > std::f64::consts::TAU
+            geom::triangulate(&outer, &holes, geom::newell_raw(&outer).normalize_or_zero())
+        };
+        shell.iter().flat_map(of).collect()
     }
 
     fn shell_bounds(&self, shell: &[Id]) -> (DVec3, DVec3) {
@@ -512,7 +511,13 @@ impl Model {
         let faces = self.faces_in(scope);
         let uses = self.edge_uses(&faces);
         let comp = components(&self.faces, &uses, &faces);
-        for shell in comp.values_by_shell() {
+        let shells = Shells::new(self, &comp, &uses);
+        // the biggest first: what a cavity is in has its faces right by the time the cavity is looked at
+        let size = |i: &usize| (shells.bounds[*i].1 - shells.bounds[*i].0).length();
+        let mut order: Vec<usize> = (0..shells.of.len()).collect();
+        order.sort_by(|a, b| size(b).total_cmp(&size(a)));
+        for i in order {
+            let shell = &shells.of[i];
             // which faces disagree with the first one (walking across edges used by exactly two faces)
             let mut flip: BTreeMap<Id, bool> = BTreeMap::new();
             flip.insert(shell[0], false);
@@ -543,10 +548,10 @@ impl Model {
             }
             let mut set: BTreeSet<Id> = flip.iter().filter(|(_, &v)| v).map(|(&k, _)| k).collect();
             let all: BTreeSet<Id> = shell.iter().copied().collect();
-            let closed = self.shell_closed(&shell, &uses);
-            let volume = self.shell_volume(&shell, &set);
+            let closed = shells.closed[i];
+            let volume = self.shell_volume(shell, &set);
             if closed && volume.abs() > 1e-12 {
-                if volume < 0.0 && !self.shell_nested(&shell, &comp, &uses) {
+                if volume < 0.0 && !self.shell_nested(i, &shells) {
                     set = all.difference(&set).copied().collect();
                 }
             } else if set.len() * 2 > all.len() {
@@ -984,6 +989,40 @@ fn canonical(l: &[Id]) -> Vec<Id> {
 }
 
 /// Faces grouped into surfaces: faces that share an edge used by exactly two faces.
+/// The shells of a model with what `shell_nested` asks of them, worked out once.
+struct Shells {
+    of: Vec<Vec<Id>>,
+    closed: Vec<bool>,
+    bounds: Vec<(DVec3, DVec3)>,
+    /// volume and triangles, for the few that something may be inside of
+    solid: Vec<std::cell::OnceCell<(f64, Vec<[DVec3; 3]>)>>,
+}
+
+impl Shells {
+    fn new(m: &Model, comp: &Components, uses: &BTreeMap<Key, Vec<Use>>) -> Shells {
+        let of = comp.values_by_shell();
+        Shells {
+            closed: of.iter().map(|s| m.shell_closed(s, uses)).collect(),
+            bounds: of.iter().map(|s| m.shell_bounds(s)).collect(),
+            solid: of.iter().map(|_| Default::default()).collect(),
+            of,
+        }
+    }
+}
+
+/// Is `p` inside these triangles of a closed shell? By how much of the view around `p` they fill: all of it or none.
+fn holds(triangles: &[[DVec3; 3]], p: DVec3) -> bool {
+    let seen: f64 = triangles
+        .iter()
+        .map(|t| {
+            let [a, b, c] = t.map(|q| q - p);
+            let (la, lb, lc) = (a.length(), b.length(), c.length());
+            2.0 * a.dot(b.cross(c)).atan2(la * lb * lc + a.dot(b) * lc + b.dot(c) * la + c.dot(a) * lb)
+        })
+        .sum();
+    seen.abs() > std::f64::consts::TAU
+}
+
 struct Components {
     of: HashMap<Id, usize>,
 }
