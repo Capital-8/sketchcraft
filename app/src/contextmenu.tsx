@@ -11,6 +11,7 @@ import type { MenuAction } from "./menuactions";
 import { anythingHidden, emptySpaceItems } from "./emptymenu";
 import { closesOnContextMenu } from "./viewport/rightclick";
 import { hasSharedOutside } from "./componentactions";
+import { groupCommand, holeOffer, ungroup } from "./holes";
 
 export interface MenuItem {
   labelId?: string;
@@ -59,11 +60,15 @@ export function contextItems(scene: Scene, sel: Sel, run: Run, setSel: (s: Sel) 
     items.push({ label: "Reset axes", labelId: "context.resetAxes", run: () => run({ cmd: "set_axes", id: ids[0], reset: true }) });
   // groups and components selected go inside the new group as they are (nesting)
   if (sel.faces.length || sel.groups.length || sel.instances.length) {
-    items.push({ label: "Make group", labelId: "context.group", run: () => run({ cmd: "group", ids: [...sel.faces, ...sel.groups, ...sel.instances] }).then((r) => r.ok && setSel({ ...EMPTY, groups: [r.group as number] })) });
+    const holes = holeOffer(scene, sel);
+    if (holes) items.push({ label: holes.hole ? "Make it solid" : "Make it a hole", labelId: holes.hole ? "hole.makeSolid" : "hole.makeHole", run: () => run({ cmd: "hole", ids: sel.groups, on: !holes.hole }) });
+    const cuts = holes?.hole === null;
+    items.push({ label: cuts ? "Group and cut the holes" : "Make group", labelId: cuts ? "hole.cut" : "context.group", run: () => run(groupCommand(scene, sel)).then((r) => r.ok && setSel({ ...EMPTY, groups: [r.group as number] })) });
   }
   if (one && sel.groups.length) {
     const g = scene.groups.find((x) => x.id === ids[0]);
-    items.push({ label: "Ungroup (keep what's inside)", labelId: "context.ungroup", run: () => run({ cmd: "ungroup", id: ids[0] }).then(() => setSel(EMPTY)) });
+    const cut = !!g?.madeOf;
+    items.push({ label: cut ? "Ungroup" : "Ungroup (keep what's inside)", labelId: cut ? "hole.ungroup" : "context.ungroup", run: () => ungroup(ids[0], { run, setSel, toast: (text) => onToast?.(text), edited: tr("hole.edited") }) });
     if (g) items.push({ label: g.locked ? "Unlock" : "Lock", labelId: g.locked ? "context.unlock" : "sm.lock", run: () => run({ cmd: "lock", ids: [g.id], locked: !g.locked }) });
   }
   // walls from an imported plan: the thin bands between wall lines, pulled up

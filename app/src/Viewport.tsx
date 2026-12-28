@@ -3,7 +3,7 @@ import { glideOn, watchGlide } from "./glide";
 import { translate, useLocale } from "./locale";
 import { TEXTURING_SET } from "./texturing-set";
 import { fileLabel, fixtureOf, wallSnap } from "./fixtures";
-import { shapeOf, shapePreview, startSize } from "./shapes";
+import { placesHole, shapeOf, shapePreview, standsAlong, startSize } from "./shapes";
 import { innermostPart, laidOutParts } from "./laidoutbar";
 // The 3D view. Draws the engine's scene with three.js and turns mouse and
 // keyboard input into engine commands. Z is up, units are meters.
@@ -51,7 +51,7 @@ import { combine, EMPTY, selIds, selMode, toggle, type Sel } from "./selection";
 import { formatLength, parseLengths } from "./units";
 import { anchorOf, axesOf, gripsOf, pull, typedFactor, type Grip, type Triple } from "./scalegrips";
 import { limitTube, parseTorusTyped, torusCommand } from "./torus";
-import { autoTagColor, ACCENT, SCALE_GREEN, WARN_RED, BACKGROUNDS, hasSky, skyDome, tintSky } from "./viewport/colors";
+import { autoTagColor, ACCENT, HOLE_COLOR, SCALE_GREEN, WARN_RED, BACKGROUNDS, hasSky, skyDome, tintSky } from "./viewport/colors";
 import { hexNumber, loadSelectionStyle, onSelectionStyle } from "./selectionstyle";
 import { splitLocked } from "./viewport/lockedsel";
 import { levelKey, selectable } from "./editcontext";
@@ -5068,8 +5068,8 @@ export default function Viewport(props: Props) {
         }
         const shape = L.tool === "place" ? shapeOf(L.placeAsset) : null;
         if (shape) {
-          const s = shapePreview(shape, startSize(sceneNow().units || "m", worldPerPixel(sn.p)), arr(sn.p) as Vec3, arr(sn.face ? V(sn.face.normal) : UP) as Vec3);
-          t.current!.preview.add(overlayMesh(s.tris, 0.3), lines(s.lines, ACCENT, false));
+          const s = shapePreview(shape, startSize(sceneNow().units || "m", worldPerPixel(sn.p)), arr(sn.p) as Vec3, standsAlong(sn.face ? (sn.face.normal as Vec3) : null, placesHole(L.placeAsset)));
+          t.current!.preview.add(overlayMesh(s.tris, 0.3, placesHole(L.placeAsset) ? HOLE_COLOR : ACCENT), lines(s.lines, ACCENT, false));
         }
       } else setHint(null);
       if (["select", "erase", "paint", "push", "offset", "inset", "followme", "section", "move", "rotate", "scale", "roof", "wallpull", "room", "insertloop"].includes(L.tool)) {
@@ -5731,7 +5731,7 @@ export default function Viewport(props: Props) {
       // a ready-made shape stands on what was clicked, is picked so its sizes show, and Place mode ends (Shift: another)
       const shape = shapeOf(L.placeAsset);
       if (shape) {
-        const r = await run({ cmd: "shape", shape, at: arr(sn.p), normal: arr(n), width: startSize(sceneNow().units || "m", worldPerPixel(sn.p)) });
+        const r = await run({ cmd: "shape", shape, at: arr(sn.p), normal: standsAlong(sn.face ? (sn.face.normal as Vec3) : null, placesHole(L.placeAsset)), hole: placesHole(L.placeAsset), width: startSize(sceneNow().units || "m", worldPerPixel(sn.p)) });
         if (r.ok && e.shiftKey) return;
         L.setTool("select");
         if (r.ok) L.setSel({ ...EMPTY, groups: [r.group as number] });

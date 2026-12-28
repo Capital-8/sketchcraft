@@ -5,11 +5,13 @@ export const SHAPES = ["box", "cylinder", "sphere", "cone", "pyramid", "wedge", 
 export type ShapeKind = (typeof SHAPES)[number];
 type V3 = [number, number, number];
 
-const PLACE = "shape:";
-/** What the Place tool carries for a shape. */
-export const shapeKey = (k: ShapeKind) => `${PLACE}${k}`;
+/** What the Place tool carries for a shape, or for one placed as a hole (#1021). */
+export const shapeKey = (k: ShapeKind, hole = false) => `${hole ? "hole" : "shape"}:${k}`;
 /** The shape the Place tool carries, or null for anything else. */
-export const shapeOf = (placing: string | null | undefined): ShapeKind | null => SHAPES.find((k) => placing === shapeKey(k)) ?? null;
+export const shapeOf = (placing: string | null | undefined): ShapeKind | null => SHAPES.find((k) => placing === shapeKey(k) || placing === shapeKey(k, true)) ?? null;
+export const placesHole = (placing: string | null | undefined): boolean => shapeOf(placing) != null && placing!.startsWith("hole:");
+/** Which way it stands on a face with this normal, or on the ground (null): away from it, but a hole goes into the face. */
+export const standsAlong = (normal: V3 | null, hole: boolean): V3 => (!normal ? [0, 0, 1] : hole ? (normal.map((x) => -x || 0) as V3) : normal);
 
 const START: Record<string, number> = { mm: 0.02, cm: 0.02, in: 0.0254, ft: 0.3048 };
 /** How wide a new shape is, in metres: a round number in the model's units (20 mm, 1 in, 1 ft, 1 m), ten times more or
@@ -99,6 +101,26 @@ const LIGHT = unit([-0.35, -0.75, 1.15]);
 
 /** The picture on a tile, in a box 100 wide and 84 tall: the faces that show, far ones first, each with how light it is
  *  (0 to 1), and the lines round them. */
+/** Short strokes joined end to end into long ones, so a round outline can be dashed. */
+function joined(strokes: [string, string][]): string {
+  const left = [...strokes];
+  let d = "";
+  while (left.length) {
+    const run = [...left.pop()!];
+    for (let more = true; more; ) {
+      const i = left.findIndex((s) => s.includes(run[run.length - 1]) || s.includes(run[0]));
+      more = i >= 0;
+      if (!more) break;
+      const [a, b] = left.splice(i, 1)[0];
+      const end = run[run.length - 1];
+      if (a === end || b === end) run.push(a === end ? b : a);
+      else run.unshift(a === run[0] ? b : a);
+    }
+    d += `M${run.join("L")}`;
+  }
+  return d;
+}
+
 export function shapePicture(kind: ShapeKind): Picture {
   const right = unit(cross([0, 0, 1], EYE));
   const up = cross(EYE, right);
@@ -120,7 +142,7 @@ export function shapePicture(kind: ShapeKind): Picture {
       if (kind === "tube" && e.a[2] === 0 && e.b[2] === 0 && show.every(inside)) return false;
       return show.length < e.of.length ? !show.every(inside) || e.a[2] === e.b[2] : dot(normals[e.of[0]], normals[e.of[1]]) < CREASE;
     })
-    .map((e) => `M${at(e.a)}L${at(e.b)}`)
-    .join("");
-  return { faces: order.map((k) => ({ d: `M${faces[k].map(at).join("L")}Z`, shade: Math.max(0, dot(normals[k], LIGHT)) })), lines };
+    .map((e): [string, string] => [at(e.a), at(e.b)])
+    .filter(([a, b]) => a !== b);
+  return { faces: order.map((k) => ({ d: `M${faces[k].map(at).join("L")}Z`, shade: Math.max(0, dot(normals[k], LIGHT)) })), lines: joined(lines) };
 }

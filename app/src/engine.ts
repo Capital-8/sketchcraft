@@ -69,6 +69,12 @@ export interface GroupInfo {
   locked: boolean;
   /** it has its own drawing axes (#266) */
   ownAxes?: boolean;
+  /** a hole: seen through, and cut out of the solids it is grouped with (#1021) */
+  hole?: boolean;
+  /** how many shapes a cut group was made of (Ungroup gives them back); 0 for any other */
+  madeOf?: number;
+  /** a ready-made shape with its sizes (#1020) */
+  shape?: boolean;
 }
 
 export interface InstanceInfo {

@@ -590,7 +590,7 @@ pub enum Command {
     RenameTag { tag: String, to: String },
     /// Put groups and components inside a group (`parent`), or at the top (null).
     SetParent { ids: Vec<Id>, parent: Option<Id> },
-    /// Dissolve a group: what's inside moves up a level.
+    /// Dissolve a group: what's inside moves up a level. One made by `cut_holes` gives back its shapes instead.
     Ungroup { id: Id },
     /// Lock or unlock groups (locked: can't be moved, edited or deleted).
     Lock { ids: Vec<Id>, #[serde(default = "yes")] locked: bool },
@@ -2645,7 +2645,16 @@ pub enum Command {
         /// degrees about `normal`
         #[serde(default)]
         turn: f64,
+        /// a hole: see `cut_holes`
+        #[serde(default)]
+        hole: bool,
     },
+    /// Mark solid groups as holes (#1021), or `on: false` as solids again. A hole is seen through and left out of
+    /// exports and renders.
+    Hole { ids: Vec<Id>, #[serde(default = "yes")] on: bool },
+    /// Join the solid groups in `ids` and cut the holes among them out, as one group that remembers them: `ungroup`
+    /// gives them back. With only holes, the one solid they go into is found.
+    CutHoles { ids: Vec<Id>, #[serde(default)] name: Option<String> },
     /// A square (or `round`) column.
     Column {
         at: [f64; 3],

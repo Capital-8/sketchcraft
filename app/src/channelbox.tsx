@@ -20,6 +20,7 @@ import type { ViewportApi } from "./Viewport";
 import { formatLength, parseOneLength } from "./units";
 import { usePartSize } from "./usepartsize";
 import { PartSettings } from "./partsettings";
+import { HoleControls } from "./holes";
 import { keyAt, rest, snap, toFrame, type ObjectChannel } from "./anim";
 import { setAnim, useAnim } from "./animstore";
 import { poseValues, splitTransform, turnBetween, type V3 } from "./animkey";
@@ -103,7 +104,7 @@ function Num({ label, value, show, parse, commit, bad, state, unit, tip, testid,
 
 const common = (xs: number[]): number | null => (xs.length && xs.every((x) => Math.abs(x - xs[0]) < 1e-6) ? xs[0] : null);
 
-export function ChannelBox({ scene, sel, run, member, api, animate, onToast, onGraph, onDisplay, refresh }: { refresh: () => Promise<void>; scene: Scene; sel: Sel; run: Run; member: Run; api: React.MutableRefObject<ViewportApi | null>; /** the Animate workspace: the animation's channels at the playhead */ animate: boolean; onToast: (t: string, bad?: boolean) => void; onGraph: () => void; onDisplay: () => void }) {
+export function ChannelBox({ scene, sel, setSel, run, member, api, animate, onToast, onGraph, onDisplay, refresh }: { refresh: () => Promise<void>; scene: Scene; sel: Sel; setSel: (s: Sel) => void; run: Run; member: Run; api: React.MutableRefObject<ViewportApi | null>; /** the Animate workspace: the animation's channels at the playhead */ animate: boolean; onToast: (t: string, bad?: boolean) => void; onGraph: () => void; onDisplay: () => void }) {
   const { t } = useLocale();
   const a = useAnim();
   const units = scene.units || "m";
@@ -331,6 +332,7 @@ export function ChannelBox({ scene, sel, run, member, api, animate, onToast, onG
       </div>
 
       {/* a ready-made shape (#1020): its sizes come first */}
+      {!animate && <HoleControls scene={scene} sel={sel} run={run} setSel={setSel} onToast={onToast} />}
       {!animate && one?.kind === "group" && <PartSettings group={one.id} scene={scene} run={run} shapesOnly />}
       {section(t("cb.translate"), ["px", "py", "pz"])}
       {AX.map((x, i) => field(`${t("cb.translate")} ${x}`, (["px", "py", "pz"] as const)[i], len, toLen, metric ? units : undefined, tipFor("p"), cantRead))}

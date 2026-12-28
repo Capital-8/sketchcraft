@@ -794,6 +794,10 @@ impl Model {
     }
 
     fn take_for_component(&mut self, ids: &[Id], moving: &BTreeSet<Id>, placed_min: Option<DVec3>, keep_origin: bool) -> Result<(Model, DVec3, HashMap<Id, Id>, BTreeMap<Id, Id>)> {
+        // a component keeps no groups, so a hole would come out of it as a solid (#1021)
+        if self.has_holes() && ids.iter().filter(|id| self.groups.contains_key(id)).any(|&id| self.subtree(id).iter().any(|g| self.groups[g].hole)) {
+            bail!("there is a hole in what you picked: group and cut the holes first, then make the component");
+        }
         let solid: Vec<Id> = ids.iter().copied().filter(|id| !self.instances.contains_key(id)).collect();
         let faces = self.faces_of(&solid)?;
         if faces.is_empty() && moving.is_empty() {

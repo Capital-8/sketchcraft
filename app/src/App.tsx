@@ -96,6 +96,7 @@ import { PROFILE_IDS, railingCommand, railingSummary, sweepCommand, sweepSummary
 import { AssemblyOptions } from "./assemblyui";
 import { PRESET_NAME_KEY, STYLE_KEY, STYLE_PRESETS, chosenStyle, presetOf, readChosenStyle, startingStyles, styleForModel } from "./styledefaults";
 import { aiHere, AiPanel } from "./aipanel";
+import { groupCommand } from "./holes";
 import { ShapesPanel } from "./shapespanel";
 import { panelTabs, readSideTab, shownTab, SIDE_TAB_KEY, stepTab, type SideTab } from "./sidetabs";
 import { useLook } from "./uselook";
@@ -1396,7 +1397,8 @@ function ModelingApp() {
 
   /** Make Group (Edit menu, and Arrange in the right panel): faces, groups and components go inside a new group */
   const groupSelection = async () => {
-    const r = await run({ cmd: "group", ids: [...sel.faces, ...sel.groups, ...sel.instances] });
+    if (!scene) return;
+    const r = await run(groupCommand(scene, sel));
     if (r.ok) setSel({ ...EMPTY, groups: [r.group as number] });
   };
   const explodeSelection = async () => {
@@ -2298,7 +2300,7 @@ function ModelingApp() {
       outliner={phoneUi ? undefined : outlinerEl}
       script={scriptsShown ? <ScriptValues runner={scriptRunner} /> : undefined}
     >
-      <ChannelBox scene={selectable(scene)} sel={sel} run={run} member={inContext(() => scene, exec)} refresh={refresh} api={api} animate={wsId === "animate" && scene.editing == null} onToast={say} onGraph={() => setAnim({ graph: true })} onDisplay={() => setShowDisplay(true)} />
+      <ChannelBox scene={selectable(scene)} sel={sel} setSel={setSel} run={run} member={inContext(() => scene, exec)} refresh={refresh} api={api} animate={wsId === "animate" && scene.editing == null} onToast={say} onGraph={() => setAnim({ graph: true })} onDisplay={() => setShowDisplay(true)} />
     </ChannelPanel>
   );
   const oldInspector = (

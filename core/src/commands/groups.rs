@@ -217,8 +217,13 @@ impl Engine {
             }
             Command::Ungroup { id } => {
                 m.check_unlocked(&[id])?;
+                if let Some(groups) = m.take_apart(id)? {
+                    return Ok(json!({"groups": groups}));
+                }
+                let edited = m.cut_edited(id);
                 m.ungroup(id)?;
-                json!({})
+                // its shapes would undo the reshaping, so what it is now was kept
+                if edited { json!({"edited": true}) } else { json!({}) }
             }
             Command::MakeUnique { id, ids } => {
                 let given: Vec<Id> = id.into_iter().chain(ids).collect();

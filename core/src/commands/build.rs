@@ -149,9 +149,13 @@ impl Engine {
                 let outline = m.pts(&m.face(face)?.outer.clone()).iter().map(|p| p.to_array()).collect();
                 json!({"group": m.build_part(Part::Roof { outline, style: kind, pitch, overhang, thickness })?.0})
             }
-            Command::Shape { shape, at, width, depth, height, wall, sides, normal, turn } => {
+            Command::Shape { shape, at, width, depth, height, wall, sides, normal, turn, hole } => {
                 let spec = crate::readymade::ShapeSpec::new(&shape, at, normal, turn, width, depth, height, wall, sides);
-                json!({"group": m.build_part(Part::Shape(spec))?.0, "solid": true})
+                let (group, _) = m.build_part(Part::Shape(spec))?;
+                if hole {
+                    m.mark_holes(&[group], true)?;
+                }
+                json!({"group": group, "solid": true, "hole": hole})
             }
             Command::Column { at, size, height, round } => json!({"group": m.build_part(Part::Column { at, size, height, round })?.0}),
             Command::Insert { asset, at, rotate, host } => {

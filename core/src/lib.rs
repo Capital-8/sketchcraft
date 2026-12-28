@@ -115,6 +115,7 @@ pub mod joinery;
 pub mod plugins;
 pub mod quantities;
 pub mod readymade;
+pub mod holes;
 pub mod plugcatalog;
 pub mod plugcheck;
 pub mod plugnet;

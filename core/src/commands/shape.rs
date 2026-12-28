@@ -231,6 +231,14 @@ impl Engine {
             }
             Command::Intersect { ids, with } => json!({"lines": m.intersect(&ids, with != "selection")?}),
             Command::Flip { ids, axis } => json!({"moved": m.flip(&ids, axis_index(&axis)?)?}),
+            Command::Hole { ids, on } => {
+                m.with_deadline(untrusted.then_some(crate::csg::SOLID_SECONDS), |m| m.mark_holes(&ids, on))?;
+                json!({"ids": ids, "hole": on})
+            }
+            Command::CutHoles { ids, name } => {
+                let (group, shapes) = m.with_deadline(untrusted.then_some(crate::csg::SOLID_SECONDS), |m| m.cut_holes(&ids, name))?;
+                json!({"group": group, "shapes": shapes})
+            }
             Command::Solid { op, ids } => {
                 let groups = m.with_deadline(untrusted.then_some(crate::csg::SOLID_SECONDS), |m| crate::csg::solid(m, &op, &ids))?;
                 json!({"groups": groups, "group": groups.first()})
