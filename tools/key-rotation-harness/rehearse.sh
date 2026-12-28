@@ -39,13 +39,21 @@ sign_with() { # keyname password bundlesdir version
   done
 }
 fake_bundles() { # dir version
-  local d=${1:?} v=${2:?}; rm -rf "${d:?}"; mkdir -p "$d/macos" "$d/windows" "$d/linux"
-  for f in macos/SketchCraft.app.tar.gz windows/SketchCraft_${v}_x64-setup.exe linux/SketchCraft_${v}_amd64.AppImage; do
+  local d=${1:?} v=${2:?} f; rm -rf "${d:?}"; mkdir -p "$d"
+  node -e '
+    const v = process.argv[1];
+    const u = {
+      macos: "macos/SketchCraft.app.tar.gz",
+      windows: `windows/SketchCraft_${v}_x64-setup.exe`,
+      "windows-arm64": `windows-arm64/SketchCraft_${v}_arm64-setup.exe`,
+      linux: `linux/SketchCraft_${v}_amd64.AppImage`,
+      "linux-arm64": `linux-arm64/SketchCraft_${v}_aarch64.AppImage`,
+    };
+    require("fs").writeFileSync(process.argv[2],JSON.stringify({update:u,upload:Object.values(u)}))' "$v" "$d/manifest.json"
+  for f in $(node -p "Object.values(require('$d/manifest.json').update).join(' ')"); do
+    mkdir -p "$d/${f%/*}"
     { head -c 3000 /dev/urandom; echo "fake $f $v"; } > "$d/$f"
   done
-  node -e '
-    const v=process.argv[1];const u={macos:"macos/SketchCraft.app.tar.gz",windows:`windows/SketchCraft_${v}_x64-setup.exe`,linux:`linux/SketchCraft_${v}_amd64.AppImage`};
-    require("fs").writeFileSync(process.argv[2],JSON.stringify({update:u,upload:Object.values(u)}))' "$v" "$d/manifest.json"
 }
 manifests() { GITHUB_REF_NAME=$1 GITHUB_REPOSITORY=jasonsutter87/sketchcraft node "$FAKE/tools/release/make-manifests.mjs" "$FAKE" "$2" 2>&1; }
 keycheck() { GITHUB_REPOSITORY=jasonsutter87/sketchcraft TAURI_SIGNING_PRIVATE_KEY="$(cat "$K/$1.key")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$2" node "$FAKE/tools/release/key-check.mjs" "$FAKE" "$CLI" 2>&1; }

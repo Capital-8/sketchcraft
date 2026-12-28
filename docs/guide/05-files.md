@@ -193,6 +193,8 @@ page, and section cuts (SVG, DXF). **2D DXF (current view)…** writes the view 
 (greyed out in the Layout workspace, which has no model view to write). Also on the File menu: **Make blueprint (PDF)**,
 **Drawing sheets (PDF)** at true scale, **Timeline (video)…**, **Add location…**, **3D Text…** and **Generate report (CSV)**.
 
+To print one part, pick it first: STL and 3MF then ask whether you want only what is selected or the whole model.
+
 ### Saving a SketchUp copy
 
 Choose **File › Export › SketchUp (.skp)** and give the copy a new name. This experimental

@@ -336,7 +336,7 @@ impl Link {
 
     /// A copy of the model as it is now, for RenderCraft to read. The same model keeps the same copy.
     fn copy(&mut self, live: &Live) -> Result<PathBuf, String> {
-        let bytes = crate::format::to_vec(&live.engine.model).map_err(|e| e.to_string())?;
+        let bytes = crate::format::to_vec(live.engine.model.without_holes().as_ref().unwrap_or(&live.engine.model)).map_err(|e| e.to_string())?;
         let mut h = DefaultHasher::new();
         bytes.hash(&mut h);
         let at = self.folder()?.join(format!("model-{:016x}.sketchcraft", h.finish()));
@@ -465,7 +465,7 @@ impl Link {
     /// when this server ends.
     fn open(&mut self, live: &Live) -> Result<String, String> {
         let program = self.program()?;
-        let bytes = crate::format::to_vec(&live.engine.model).map_err(|e| e.to_string())?;
+        let bytes = crate::format::to_vec(live.engine.model.without_holes().as_ref().unwrap_or(&live.engine.model)).map_err(|e| e.to_string())?;
         let mut h = DefaultHasher::new();
         live.doc.hash(&mut h);
         let dir = crate::safety::cache_dir("sketchcraft-rendercraft").join(format!("window-{:016x}", h.finish()));

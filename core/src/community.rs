@@ -1,7 +1,7 @@
 //! Community models (#298): one model packed for submission to the warehouse, and the check every submission must pass.
 //!
 //! What is shared is built from a short list of what a part needs (shape, names, plain materials), so nothing else of the
-//! person's document goes along: no pictures, hidden things, scenes, sheets, notes, map location, scripts, plugin data or
+//! person's document goes along: no pictures (their colours go, at the corners of the faces: see `cornerbake`), hidden things, scenes, sheets, notes, map location, scripts, plugin data or
 //! tags, and whatever a later version adds to a model stays out until it is put on the list here.
 //! `check` packs a submission's model again and compares: a file with anything more in it is refused.
 //! See docs/dev/community-models.md.
@@ -19,9 +19,26 @@ pub const VERSION: u64 = 1;
 pub const LICENSE: &str = "CC0-1.0";
 /// A warehouse part is placed many times over, so it stays light.
 pub const MAX_FACES: usize = 20_000;
-pub const MAX_BYTES: usize = 4 << 20;
+/// Room for that many triangles with a colour at each corner (about 300 bytes a triangle).
+pub const MAX_BYTES: usize = 8 << 20;
 const MAX_NAME: usize = 80;
 const SIDES_M: std::ops::RangeInclusive<f64> = 0.001..=200.0;
+
+/// Why a model is too much to share, and about how many faces it may keep: the window offers to make it lighter.
+#[derive(Debug)]
+pub struct TooHeavy {
+    pub faces: usize,
+    pub most: usize,
+    why: String,
+}
+
+impl std::fmt::Display for TooHeavy {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.why)
+    }
+}
+
+impl std::error::Error for TooHeavy {}
 
 pub struct Packed {
     pub model: Model,
@@ -35,7 +52,8 @@ pub struct Packed {
 #[derive(Default)]
 struct Left {
     hidden: usize,
-    pictures: usize,
+    /// the materials whose pictures stay behind
+    pictures: BTreeSet<String>,
 }
 
 /// The parts of `m` that are shared. `roots`: only these groups and placements (None: everything).
@@ -56,7 +74,7 @@ fn plain(m: &Model, roots: Option<&[Id]>, tags_off: &BTreeSet<&str>, left: &mut 
             continue;
         }
         let parent = g.parent.filter(|p| asked(Some(*p)));
-        out.groups.insert(k, Group { name: label(&g.name), tag: None, hidden: false, parent, locked: false, recipe: None, axes: None, cut: None });
+        out.groups.insert(k, Group { name: label(&g.name), tag: None, hidden: false, parent, locked: false, recipe: None, axes: None, cut: None, hole: false, kept: None });
     }
     for (&k, f) in m.faces.iter().filter(|(_, f)| asked(f.group)) {
         if f.hidden || !seen(f.group) {
@@ -65,7 +83,9 @@ fn plain(m: &Model, roots: Option<&[Id]>, tags_off: &BTreeSet<&str>, left: &mut 
         }
         let material = f.material.as_ref().filter(|n| m.materials.contains_key(*n)).map(|n| label(n));
         if let Some(mat) = f.material.as_ref().and_then(|n| m.materials.get(n)) {
-            left.pictures += (mat.texture.is_some() || mat.maps.is_some()) as usize;
+            if mat.texture.is_some() || mat.maps.is_some() {
+                left.pictures.extend(f.material.clone());
+            }
             let plain = Material { color: mat.color, texture: None, opacity: mat.opacity, roughness: mat.roughness, metalness: mat.metalness, glass: mat.glass, emission: mat.emission, lamp: mat.lamp, maps: None };
             out.materials.insert(material.clone().unwrap(), plain);
         }
@@ -99,6 +119,14 @@ pub fn pack(m: &Model, ids: &[Id]) -> Result<Packed> {
     if let Some(id) = ids.iter().find(|id| !m.groups.contains_key(id) && !m.instances.contains_key(id)) {
         bail!("{id} isn't a group or a component: make what you want to share a group first");
     }
+    // what is looked at and what is sent both come from here, so neither has the holes (#1021)
+    if let Some(shown) = m.without_holes() {
+        let rest: Vec<Id> = ids.iter().copied().filter(|id| shown.groups.contains_key(id) || shown.instances.contains_key(id)).collect();
+        if rest.is_empty() && !ids.is_empty() {
+            bail!("only holes are picked, and a hole is not shared: pick the part it cuts too");
+        }
+        return pack(&shown, &rest);
+    }
     let mut left = Left::default();
     let tags_off: BTreeSet<&str> = m.tags.iter().filter(|(_, on)| !**on).map(|(k, _)| k.as_str()).collect();
     let mut out = plain(m, (!ids.is_empty()).then_some(ids), &tags_off, &mut left);
@@ -120,7 +148,7 @@ pub fn pack(m: &Model, ids: &[Id]) -> Result<Packed> {
         bail!("there is no shape to share: draw something with faces first");
     }
     if faces > MAX_FACES {
-        bail!("it has {faces} faces; a shared model may have {MAX_FACES}");
+        return Err(TooHeavy { faces, most: MAX_FACES, why: format!("it has {faces} faces; a shared model may have {MAX_FACES}") }.into());
     }
     let Some((lo, hi)) = out.world_bounds() else { bail!("there is no shape to share") };
     let size = (hi - lo).to_array();
@@ -128,6 +156,15 @@ pub fn pack(m: &Model, ids: &[Id]) -> Result<Packed> {
     if !SIDES_M.contains(&longest) {
         bail!("it is {longest:.3} m long; a shared model is between 1 mm and 200 m");
     }
+    // the pictures stay behind, their colours don't (before it is moved: where a picture lies is told by the place)
+    let worn: HashSet<&str> = std::iter::once((m, &out)).chain(out.definitions.iter().filter_map(|(id, d)| Some((&*m.definitions.get(id)?.model, &*d.model)))).flat_map(|(from, to)| to.faces.keys().filter_map(|k| from.faces.get(k)?.material.as_deref())).collect();
+    let images = crate::texmap::Images::load_if(m, |n| worn.contains(n));
+    for (id, d) in out.definitions.iter_mut() {
+        if let Some(from) = m.definitions.get(id) {
+            crate::cornerbake::bake(&from.model, std::sync::Arc::make_mut(&mut d.model), &images);
+        }
+    }
+    crate::cornerbake::bake(m, &mut out, &images);
     // on the ground, its middle at the origin (a hair off is left alone, so packing it again changes nothing)
     let by = DVec3::new((lo.x + hi.x) / 2.0, (lo.y + hi.y) / 2.0, lo.z);
     if by.abs().max_element() > 1e-6 {
@@ -136,11 +173,12 @@ pub fn pack(m: &Model, ids: &[Id]) -> Result<Packed> {
     }
     let text = crate::format::to_string(&out)?;
     if text.len() > MAX_BYTES {
-        bail!("the file would be {:.1} MB; a shared model may be {} MB", text.len() as f64 / 1e6, MAX_BYTES >> 20);
+        let why = format!("the file would be {:.1} MB; a shared model may be {} MB", text.len() as f64 / 1e6, MAX_BYTES >> 20);
+        return Err(TooHeavy { faces, most: (faces as f64 * MAX_BYTES as f64 / text.len() as f64) as usize, why }.into());
     }
     let used: BTreeSet<Id> = BTreeSet::from_iter(ids.iter().copied());
     let whole = used.is_empty();
-    let mut left_out = vec![("hidden", left.hidden), ("pictures", left.pictures)];
+    let mut left_out = vec![("hidden", left.hidden), ("pictures", left.pictures.len())];
     if whole {
         left_out.extend([("notes", m.annotations.len()), ("scenes", m.views.len()), ("sheets", m.sheets.len()), ("scans", m.clouds.len())]);
     }
@@ -201,9 +239,29 @@ fn left_json(p: &Packed) -> Value {
 /// What would be sent, to look at before agreeing: the packed model drawn (PNG, base64), its numbers, what stays behind.
 pub fn preview(m: &Model, ids: &[Id]) -> Result<Value> {
     use base64::Engine as _;
-    let p = pack(m, ids)?;
+    let p = match pack(m, ids) {
+        Ok(p) => p,
+        Err(e) => match e.downcast::<TooHeavy>() {
+            Ok(h) => return Ok(json!({"too_heavy": {"faces": h.faces, "most": h.most, "why": h.why}})),
+            Err(e) => return Err(e),
+        },
+    };
+    let holes = if ids.is_empty() { m.hole_count() } else {
+        // in the groups picked, and once in each component they use
+        let picked: BTreeSet<Id> = ids.iter().flat_map(|&id| m.subtree(id)).collect();
+        let mut todo: Vec<Id> = m.instances.iter().filter(|(k, i)| ids.contains(k) || i.parent.is_some_and(|p| picked.contains(&p))).map(|(_, i)| i.def).collect();
+        let mut seen = BTreeSet::new();
+        let mut n = picked.iter().filter(|g| m.groups.get(g).is_some_and(|g| g.hole)).count();
+        while let Some(id) = todo.pop() {
+            if let Some(d) = m.definitions.get(&id).filter(|_| seen.insert(id)) {
+                n += d.model.hole_count();
+                todo.extend(d.model.instances.values().map(|i| i.def));
+            }
+        }
+        n
+    };
     let picture = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(picture(&p.model, 480)?));
-    Ok(json!({"picture": picture, "faces": p.faces, "size": p.size, "bytes": p.text.len(), "left_out": left_json(&p), "names": names_in(&p.model), "consent": CONSENT, "sha256": crate::safety::sha256_hex(p.text.as_bytes())}))
+    Ok(json!({"picture": picture, "faces": p.faces, "size": p.size, "bytes": p.text.len(), "left_out": left_json(&p), "holes_left_out": holes, "names": names_in(&p.model), "consent": CONSENT, "sha256": crate::safety::sha256_hex(p.text.as_bytes())}))
 }
 
 /// The packed model from above its front corner, all of it in the picture.

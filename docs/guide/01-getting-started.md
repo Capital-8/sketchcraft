@@ -57,7 +57,7 @@ panel.
 | **Tool bar** | the drawing and editing tools. Tools that don't fit sit behind **+N more** (type to find one). The paint color sits beside the **Paint Bucket** |
 | **View bar** | Iso, Top, Front, Right, Fit, and the previous and next view; **4 Views**; X-Ray, Back Edges, Shadows, Live, Edges, Parallel; Notes, Help; **Sketch** (the [Scratchpad](#the-scratchpad)); Plan |
 | **Axis gizmo** (top right of the model) | drag to orbit; click an axis to look along it (Z is the top view) |
-| **Left panel** | Outliner (everything in the model), Library (doors, trees, cars, people…), Views (saved scenes). The **Model** tab starts without it, to give the model the room: **View › Left panel** brings it back |
+| **Left panel** | Outliner (everything in the model), Shapes (boxes, cylinders, spheres…), Library (doors, trees, cars, people…), Views (saved scenes). The **Model** tab starts without it, to give the model the room: **View › Left panel** brings it back |
 | **Right panel** | in **Model**, the **Channel Box**, **Attributes** and **Outliner** tabs (see below); in the other workspaces, the settings for that job |
 | **Value box** | type exact sizes while a tool runs |
 | **Shift+S** | search every command by name |

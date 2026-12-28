@@ -19,8 +19,13 @@
 }
 
 .tool {
-  @include size(34px);
+  --tool-button-size: max(24px, calc(var(--tool-button-base, 34px) - var(--tool-button-trim, 0px)));
+  @include size(var(--tool-button-size));
   border-radius: 9px;
+}
+
+.app[data-tool-size="compact"] .tool > :is(svg, .skin-icon) {
+  @include size(16px);
 }
 
 .chip {

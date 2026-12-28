@@ -379,6 +379,8 @@ fn faces_chunk(root: &Model, faces: &[crate::components::WFace], figs: &Figures)
         let color = f.color.unwrap_or(DEFAULT_COLOR);
         let (rough, metal) = f.material.as_ref().and_then(|n| root.find_material(n).map(|m| m.pbr(n))).unwrap_or((0.7, 0.0));
         let solid = f.material.as_ref().and_then(|n| root.find_material(n)).map_or(1.0, |m| m.solidity(f.material.as_deref().unwrap_or("")));
+        // a hole is seen through (#1021)
+        let solid = if f.face.is_some() && f.group.is_some_and(|g| root.groups.get(&g).is_some_and(|g| g.hole)) { solid.min(crate::holes::HOLE_LOOK) } else { solid };
         a.any_clear |= solid < 1.0;
         // painted faces show paint on both sides; bare backs are blue
         let back = f.back_color.or(f.color).map(|c| [c[0] * 0.85, c[1] * 0.85, c[2] * 0.85]).unwrap_or(BACK_COLOR);
@@ -877,7 +879,7 @@ fn group_rows(m: &Model) -> Vec<Value> {
 
     m.groups
         .iter()
-        .map(|(id, g)| json!({"id": id, "name": g.name, "tag": g.tag, "hidden": g.hidden, "parent": g.parent, "locked": g.locked, "faces": face_counts.get(id).copied().unwrap_or(0), "ownAxes": g.axes.is_some()}))
+        .map(|(id, g)| json!({"id": id, "name": g.name, "tag": g.tag, "hidden": g.hidden, "parent": g.parent, "locked": g.locked, "faces": face_counts.get(id).copied().unwrap_or(0), "ownAxes": g.axes.is_some(), "hole": g.hole, "madeOf": g.kept.as_ref().map_or(0, |k| k.len()), "shape": g.recipe.as_ref().is_some_and(|r| matches!(r.part, crate::recipe::Part::Shape(_)))}))
         .collect()
 }
 
@@ -1143,6 +1145,9 @@ fn shown_changes(old: &Model, now: &Model) -> Option<(std::collections::HashSet<
         }
         if old.group_visible(Some(*id)) != now.group_visible(Some(*id)) {
             groups.insert(*id);
+        }
+        if o.hole != g.hole {
+            groups.insert(*id); // seen through now, or solid again
         }
     }
     Some((groups, tags))

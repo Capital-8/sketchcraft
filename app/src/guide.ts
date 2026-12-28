@@ -2,6 +2,7 @@ import { translate, type Language } from "./locale";
 // What to do next, for every tool and every step of it. The viewport shows
 // this beside the model, so a tool explains itself while you use it.
 
+import { shapeOf } from "./shapes";
 import type { Tool } from "./Viewport";
 
 export interface Guide {
@@ -146,6 +147,7 @@ export function guide(tool: Tool, c: GuideCtx, language: Language = "en"): Guide
     case "section":
       return g("Section", "Click a face: the model is cut just behind it so you can see inside. For floor plans, use Plan in the view bar.", []);
     case "place":
+      if (shapeOf(c.placing)) return g("Shape", "Click where it goes: the ground, or a face to stand it on. Its sizes are in the Channel Box.", [["⇧ click", "place another"], ESC]);
       return g("Place", `Click to drop ${c.placing ? c.placing.replace(/^file:.*\//, "").replace(/^component:\d+$/, "a copy").replace(/\.\w+$/, "").replace(/_/g, " ") : "it"}. On a wall, doors and windows face out of it.`, [["Esc", "done placing"]]);
     case "wall":
       return busy ? g("Wall", "Click the next corner. Click the first point to close a room.", [["Double-click / Enter", "finish"], TYPE, LOCK, ESC]) : g("Wall", "Click where the wall starts. Thickness and height are in the card over the view.", []);

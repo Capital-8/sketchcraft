@@ -7,6 +7,7 @@
 //! exactly two triangles; triangles are wound counter-clockwise seen from outside, as the spec wants. Colours and
 //! textures are not written (slicers colour by filament).
 
+use crate::export::Keep;
 use crate::geom;
 use crate::model::{Id, Model};
 use anyhow::{bail, Result};
@@ -76,10 +77,17 @@ pub struct Written {
     pub triangles: usize,
     pub vertices: usize,
     pub unit: &'static str,
+    /// closed all round (only looked at when a file is written)
+    pub solid: bool,
 }
 
 /// The model as the bytes of a 3MF file.
 pub fn to_3mf(m: &Model, units: &str) -> Result<(Vec<u8>, Written)> {
+    to_3mf_of(m, units, &Keep::of(m, &[])?)
+}
+
+/// Only what `keep` lets through.
+fn to_3mf_of(m: &Model, units: &str, keep: &Keep) -> Result<(Vec<u8>, Written)> {
     let (unit, scale) = unit_scale(units, &m.units)?;
     #[derive(PartialEq, Eq, PartialOrd, Ord)]
     enum Key {
@@ -87,7 +95,7 @@ pub fn to_3mf(m: &Model, units: &str) -> Result<(Vec<u8>, Written)> {
         Placed(Id),
     }
     let mut meshes: BTreeMap<Key, Mesh> = BTreeMap::new();
-    for f in m.world_faces() {
+    for f in m.world_faces().into_iter().filter(|f| keep.has(f)) {
         let key = if f.face.is_some() { Key::Group(f.group) } else { Key::Placed(f.owner) };
         let mesh = meshes.entry(key).or_insert_with(|| {
             let name = match (f.face, f.group) {
@@ -107,7 +115,7 @@ pub fn to_3mf(m: &Model, units: &str) -> Result<(Vec<u8>, Written)> {
     }
     meshes.retain(|_, v| !v.tris.is_empty());
     if meshes.is_empty() {
-        bail!("there is nothing to export: the model has no faces");
+        bail!("there is nothing to export: {} has no faces", if keep.all { "the model" } else { "what is picked" });
     }
     let mut xml = String::new();
     write!(xml, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<model unit=\"{unit}\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">")?;
@@ -142,12 +150,19 @@ pub fn to_3mf(m: &Model, units: &str) -> Result<(Vec<u8>, Written)> {
         }
         z.finish()?;
     }
-    Ok((buf.into_inner(), Written { objects: meshes.len(), triangles: tris, vertices: verts, unit }))
+    Ok((buf.into_inner(), Written { objects: meshes.len(), triangles: tris, vertices: verts, unit, solid: false }))
 }
 
 /// Write a 3MF file.
 pub fn write_3mf(m: &Model, path: &str, units: &str) -> Result<Written> {
-    let (bytes, w) = to_3mf(m, units)?;
+    write_3mf_only(m, path, units, &[])
+}
+
+/// `write_3mf` for only what `only` names (groups, placed components and faces, and what is inside them); empty: all.
+pub fn write_3mf_only(m: &Model, path: &str, units: &str, only: &[Id]) -> Result<Written> {
+    let keep = Keep::of(m, only)?;
+    let (bytes, mut w) = to_3mf_of(m, units, &keep)?;
+    w.solid = keep.solid(m);
     if let Some(dir) = std::path::Path::new(path).parent() {
         std::fs::create_dir_all(dir).ok();
     }

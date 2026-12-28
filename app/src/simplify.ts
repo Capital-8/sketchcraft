@@ -30,6 +30,9 @@ export function parsePercent(text: string): number | null {
 /** About how many triangles come out of `before` at `percent` (what the engine aims for). */
 export const aimFor = (before: number, percent: number): number => Math.max(1, Math.min(before, Math.ceil((before * percent) / 100)));
 
+/** The share (to a tenth of a percent, rounded down) that brings `n` triangles to at most about `aim`. */
+export const percentFor = (n: number, aim: number): number => Math.max(1, Math.min(100, Math.floor((aim / Math.max(1, n)) * 1000) / 10));
+
 /** The count with thousands separators, in the person's way of writing. */
 export const count = (n: number, locale?: string): string => Math.round(n).toLocaleString(locale);
 

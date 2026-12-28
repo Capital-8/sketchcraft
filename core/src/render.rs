@@ -519,6 +519,14 @@ fn clip_near(poly: &[DVec4]) -> Vec<DVec4> {
     out
 }
 
+fn linear_to_srgb(c: f32) -> f32 {
+    if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    }
+}
+
 fn shade(base: [f32; 3], n: DVec3) -> [f32; 3] {
     let l = DVec3::new(0.35, -0.55, 0.76).normalize();
     let k = (0.62 + 0.38 * n.dot(l).max(0.0)) as f32;
@@ -672,7 +680,8 @@ pub fn render(model: &Model, opts: &RenderOpts) -> RgbImage {
             for tri in geom::triangulate(&f.outer, &f.holes, n) {
                 cv.triangle_g(tri, tri.map(|p| {
                     let t = vc.tint(p);
-                    [col[0] * t[0], col[1] * t[1], col[2] * t[2]]
+                    // the tint is a share of the light, as the 3D view and the path tracer have it, and `col` is sRGB
+                    [0, 1, 2].map(|k| linear_to_srgb(crate::pt::srgb_to_linear(col[k].clamp(0.0, 1.0)) * t[k]))
                 }));
             }
             continue;

@@ -101,10 +101,29 @@ export function matching(roots: TreeNode[], query: string): Set<number> {
  *  brings them within reach. */
 export const MAX_OUTLINE_ROWS = 2000;
 
+/** The one group or placement that `next` has picked and `before` had not, or null: nothing new, or several at once (a box,
+ *  Select All), which name no single row to go to. */
+export function newlyPicked(before: { groups: number[]; instances: number[] }, next: { groups: number[]; instances: number[] }): number | null {
+  const had = new Set([...before.groups, ...before.instances]);
+  const fresh = [...next.groups, ...next.instances].filter((id) => !had.has(id));
+  return fresh.length === 1 ? fresh[0] : null;
+}
+
+/** The groups `id` sits in, nearest first (parent links that come round stop the walk). */
+export function groupsAround(scene: Pick<TreeScene, "groups" | "instances">, id: number): number[] {
+  const parents = new Map<number, number | null>();
+  for (const x of scene.groups) parents.set(x.id, x.parent);
+  for (const x of scene.instances) parents.set(x.id, x.parent);
+  const out = new Set<number>();
+  for (let at = parents.get(id); at != null && at !== id && !out.has(at); at = parents.get(at)) out.add(at);
+  return [...out];
+}
+
 /** The rows to draw, top to bottom: every row reached through open rows (all of them, when searching), at most
- *  MAX_OUTLINE_DEPTH levels down and `limit` rows in all. `only`: just these ids (a search's matches). `cut` counts the
+ *  MAX_OUTLINE_DEPTH levels down and `limit` rows in all. `always` is a row to draw even past `limit` (what was just
+ *  picked): it comes last, after the groups it sits in that are not drawn yet. `only`: just these ids (a search's matches). `cut` counts the
  *  rows left below the depth cap, `more` the rows left over once `limit` rows are drawn. */
-export function flatten(roots: TreeNode[], isOpen: (id: number) => boolean, only?: Set<number> | null, limit = MAX_OUTLINE_ROWS): { rows: Row[]; cut: number; more: number } {
+export function flatten(roots: TreeNode[], isOpen: (id: number) => boolean, only?: Set<number> | null, limit = MAX_OUTLINE_ROWS, always: number | null = null): { rows: Row[]; cut: number; more: number } {
   const rows: Row[] = [];
   let cut = 0;
   let more = 0;
@@ -114,6 +133,11 @@ export function flatten(roots: TreeNode[], isOpen: (id: number) => boolean, only
     if (rows.length >= limit) {
       // what is still waiting: the rows on the stack and, for the open ones, everything under them
       for (const waiting of stack) more += countOpen(waiting.node, waiting.depth, isOpen, only);
+      if (always != null && !rows.some((r) => r.node.id === always)) {
+        const extra = pathTo(stack, always, isOpen, only);
+        rows.push(...extra);
+        more -= extra.length;
+      }
       break;
     }
     const { node, depth, parentHidden } = stack.pop()!;
@@ -128,6 +152,23 @@ export function flatten(roots: TreeNode[], isOpen: (id: number) => boolean, only
     for (let k = kids.length - 1; k >= 0; k--) stack.push({ node: kids[k], depth: depth + 1, parentHidden: off });
   }
   return { rows, cut, more };
+}
+
+/** The rows from one of the `waiting` ones down to `id`, through open rows only; none when it isn't under them. */
+function pathTo(waiting: { node: TreeNode; depth: number; parentHidden: boolean }[], id: number, isOpen: (id: number) => boolean, only?: Set<number> | null): Row[] {
+  interface Step { node: TreeNode; depth: number; parentHidden: boolean; from: Step | null }
+  const stack: Step[] = waiting.map((w) => ({ ...w, from: null }));
+  while (stack.length) {
+    const x = stack.pop()!;
+    if (x.node.id === id) {
+      const path: Row[] = [];
+      for (let s: Step | null = x; s; s = s.from) path.push({ node: s.node, depth: s.depth, parentHidden: s.parentHidden, hasKids: s.node.children.some((c) => !only || only.has(c.id)) });
+      return path.reverse();
+    }
+    if (x.depth + 1 >= MAX_OUTLINE_DEPTH || !isOpen(x.node.id)) continue;
+    for (const c of x.node.children) if (!only || only.has(c.id)) stack.push({ node: c, depth: x.depth + 1, parentHidden: x.parentHidden || x.node.hidden, from: x });
+  }
+  return [];
 }
 
 /** The rows `node` stands for, once the cap on rows is passed: itself, and what is under it while it is open (to the depth cap). */

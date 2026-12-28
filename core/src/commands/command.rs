@@ -590,7 +590,7 @@ pub enum Command {
     RenameTag { tag: String, to: String },
     /// Put groups and components inside a group (`parent`), or at the top (null).
     SetParent { ids: Vec<Id>, parent: Option<Id> },
-    /// Dissolve a group: what's inside moves up a level.
+    /// Dissolve a group: what's inside moves up a level. One made by `cut_holes` gives back its shapes instead.
     Ungroup { id: Id },
     /// Lock or unlock groups (locked: can't be moved, edited or deleted).
     Lock { ids: Vec<Id>, #[serde(default = "yes")] locked: bool },
@@ -769,12 +769,12 @@ pub enum Command {
     ExportGltf { path: String, #[serde(default)] only: Vec<Id> },
     /// FBX (.fbx): binary 7.4 by default (`binary` false writes ASCII); a model per group and placement, UVs, materials, textures beside it.
     ExportFbx { path: String, #[serde(default)] binary: Option<bool> },
-    /// Binary STL for 3D printing; `scale` 1000 gives millimeters.
-    ExportStl { path: String, #[serde(default = "one")] scale: f64 },
+    /// Binary STL for 3D printing; `scale` 1000 gives millimeters. `only`: just these groups, placed components and faces.
+    ExportStl { path: String, #[serde(default = "one")] scale: f64, #[serde(default)] only: Vec<Id> },
     /// 3MF (.3mf) for slicers: one object per group and placed component. `units`: millimeter (default), centimeter,
-    /// meter, inch, foot, micron, or "model" for the model's own units.
+    /// meter, inch, foot, micron, or "model" for the model's own units. `only` as in `export_stl`.
     #[serde(rename = "export_3mf")]
-    Export3mf { path: String, #[serde(default)] units: Option<String> },
+    Export3mf { path: String, #[serde(default)] units: Option<String>, #[serde(default)] only: Vec<Id> },
     /// Animation through saved views (or a turntable): `path` .mp4/.mov
     /// (needs ffmpeg) or a folder for PNG frames. Render options apply.
     Animate {
@@ -2626,6 +2626,35 @@ pub enum Command {
         #[serde(default = "roof_t")]
         thickness: f64,
     },
+    /// A ready-made solid in a group of its own (#1020): box, cylinder, sphere, cone, pyramid, wedge, half_sphere or
+    /// tube, standing on `at`. `width` is the diameter of a round one; `rebuild` changes the sizes later.
+    Shape {
+        shape: String,
+        at: [f64; 3],
+        width: f64,
+        #[serde(default)]
+        depth: Option<f64>,
+        #[serde(default)]
+        height: Option<f64>,
+        #[serde(default)]
+        wall: Option<f64>,
+        #[serde(default)]
+        sides: Option<u32>,
+        #[serde(default = "up")]
+        normal: [f64; 3],
+        /// degrees about `normal`
+        #[serde(default)]
+        turn: f64,
+        /// a hole: see `cut_holes`
+        #[serde(default)]
+        hole: bool,
+    },
+    /// Mark solid groups as holes (#1021), or `on: false` as solids again. A hole is seen through and left out of
+    /// exports and renders.
+    Hole { ids: Vec<Id>, #[serde(default = "yes")] on: bool },
+    /// Join the solid groups in `ids` and cut the holes among them out, as one group that remembers them: `ungroup`
+    /// gives them back. With only holes, the one solid they go into is found.
+    CutHoles { ids: Vec<Id>, #[serde(default)] name: Option<String> },
     /// A square (or `round`) column.
     Column {
         at: [f64; 3],

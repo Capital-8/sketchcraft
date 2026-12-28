@@ -29,6 +29,7 @@ pub mod commands;
 pub mod community;
 #[cfg(not(any(target_family = "wasm", target_os = "android")))]
 pub mod community_send;
+mod cornerbake;
 pub mod components;
 mod contact;
 pub mod deadline;
@@ -113,6 +114,8 @@ pub mod cutplan;
 pub mod joinery;
 pub mod plugins;
 pub mod quantities;
+pub mod readymade;
+pub mod holes;
 pub mod plugcatalog;
 pub mod plugcheck;
 pub mod plugnet;
