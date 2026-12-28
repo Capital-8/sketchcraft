@@ -328,6 +328,8 @@ fn a_hole_in_a_component_is_left_out_too() {
     assert_eq!(stl(&mut e, vec![]), plain);
     let r = ok(&mut e, json!({"cmd": "report"}));
     assert_eq!(r["holes_left_out"], 1, "and says so");
+    let c = *e.model.instances.keys().next().unwrap();
+    assert_eq!(ok(&mut e, json!({"cmd": "community_preview", "ids": [c]}))["holes_left_out"], 1);
     assert!(e.model.definitions.values().any(|d| d.model.groups.values().any(|g| g.hole)), "the model keeps it");
 }
 

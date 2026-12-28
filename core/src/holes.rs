@@ -265,7 +265,12 @@ impl Model {
         let (lo, hi) = parts.iter().flatten().flat_map(|p| &p.pts).fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
         let middle = (lo + hi) / 2.0;
         let fit = (8.0 / (hi - lo).max_element().max(1e-6)).max(1.0);
-        for k in [fit, fit * 3.7, fit * 0.31, fit * 13.0] {
+        // the holes are joined first and cut in one go, which is many times quicker with a lot of them; one after another
+        // is for shapes that don't come out closed that way
+        let sizes = [fit, fit * 3.7, fit * 0.31, fit * 13.0];
+        let joined = sizes.iter().map(|&k| (k, true));
+        let single = sizes.iter().map(|&k| (k, false)).filter(|_| parts.len() - solids > 1);
+        for (k, together) in joined.chain(single) {
             self.check_deadline()?;
             let sized = |p: &Vec<csg::Poly>| p.iter().filter_map(|p| csg::Poly::new(p.pts.iter().map(|&x| (x - middle) * k).collect(), p.material.clone())).collect::<Vec<_>>();
             let mut whole = sized(&parts[0]);
@@ -273,8 +278,19 @@ impl Model {
                 whole = csg::boolean_sized(self, whole, sized(p), Op::Union, roomy)?;
             }
             let before = csg::volume(&whole);
-            for p in &parts[solids..] {
-                whole = csg::boolean_sized(self, whole, sized(p), Op::Subtract, roomy)?;
+            let mut cutters: Vec<Vec<csg::Poly>> = parts[solids..].iter().map(&sized).collect();
+            while together && cutters.len() > 1 {
+                // in pairs, so that each piece is gone through a few times and not once for every hole
+                let mut pairs = std::mem::take(&mut cutters).into_iter();
+                while let Some(a) = pairs.next() {
+                    cutters.push(match pairs.next() {
+                        Some(b) => csg::boolean_sized(self, a, b, Op::Union, roomy)?,
+                        None => a,
+                    });
+                }
+            }
+            for p in cutters {
+                whole = csg::boolean_sized(self, whole, p, Op::Subtract, roomy)?;
             }
             let after = if whole.is_empty() { 0.0 } else { csg::volume(&whole) };
             if after <= before * 1e-9 {
