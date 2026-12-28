@@ -269,7 +269,12 @@ impl Model {
         // shells that face inward
         let comp = components(&self.faces, &uses, &faces);
         let shells = Shells::new(self, &comp, &uses);
+        let mut stopped = false; // (out of time is never "solid"; the commands say why)
         for (i, shell) in shells.of.iter().enumerate() {
+            if self.over_deadline() {
+                stopped = true;
+                break;
+            }
             if shells.closed[i] && self.shell_consistent(shell, &uses) {
                 let v = self.shell_volume(shell, &BTreeSet::new());
                 if v < -1e-12 && !self.shell_nested(i, &shells) {
@@ -284,7 +289,8 @@ impl Model {
                 out.loose_edges.push(spot(self.mid(key(e.a, e.b)), id));
             }
         }
-        out.solid = !faces.is_empty()
+        out.solid = !stopped
+            && !faces.is_empty()
             && out.open_edges.is_empty()
             && out.non_manifold_edges.is_empty()
             && out.inconsistent_edges.is_empty()
@@ -376,14 +382,21 @@ impl Model {
         if locked > 0 {
             r.notes.push(format!("{locked} face{} in locked groups {} left alone", if locked == 1 { "" } else { "s" }, if locked == 1 { "was" } else { "were" }));
         }
-        self.fix_duplicates(scope, &mut r);
-        self.fix_internal(scope, &mut r);
-        self.fix_fins(scope, &mut r);
         let mut flips = BTreeMap::new();
-        self.fix_orientation(scope, &mut flips);
-        self.fix_merge_coplanar(scope, &mut r);
-        self.fix_holes(scope, &mut r);
-        self.fix_orientation(scope, &mut flips);
+        for step in 0..7 {
+            if self.over_deadline() {
+                return r; // (the command that asked says so, and puts the model back)
+            }
+            match step {
+                0 => self.fix_duplicates(scope, &mut r),
+                1 => self.fix_internal(scope, &mut r),
+                2 => self.fix_fins(scope, &mut r),
+                3 => self.fix_orientation(scope, &mut flips),
+                4 => self.fix_merge_coplanar(scope, &mut r),
+                5 => self.fix_holes(scope, &mut r),
+                _ => self.fix_orientation(scope, &mut flips),
+            }
+        }
         // (a face flipped twice is back as it was, so it is not a change)
         r.reversed_faces = flips.into_iter().filter(|(_, (n, _))| n % 2 == 1).map(|(id, (_, at))| Change { id, at, with: vec![] }).collect();
         if opts.stray_edges {
@@ -517,6 +530,9 @@ impl Model {
         let mut order: Vec<usize> = (0..shells.of.len()).collect();
         order.sort_by(|a, b| size(b).total_cmp(&size(a)));
         for i in order {
+            if self.over_deadline() {
+                return;
+            }
             let shell = &shells.of[i];
             // which faces disagree with the first one (walking across edges used by exactly two faces)
             let mut flip: BTreeMap<Id, bool> = BTreeMap::new();

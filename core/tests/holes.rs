@@ -464,3 +464,16 @@ fn a_face_without_corners_is_no_crash() {
         ok(&mut e, json!({"cmd": cmd}));
     }
 }
+
+#[test]
+fn out_of_time_the_solid_check_never_says_solid_and_a_fix_changes_nothing() {
+    let mut e = Engine::new();
+    shape(&mut e, "box", [0.0, 0.0, 0.0], 2.0, 2.0, 2.0, false);
+    let f = *e.model.faces.keys().next().unwrap();
+    ok(&mut e, json!({"cmd": "reverse", "ids": [f]}));
+    let was = e.model.faces.clone();
+    e.model.deadline = Some(std::time::Instant::now());
+    assert!(!e.model.solid_check(&sketchcraft::fix::FixScope::all()).solid);
+    e.model.fix_model(&sketchcraft::fix::FixScope::all(), &Default::default());
+    assert_eq!(e.model.faces, was);
+}
