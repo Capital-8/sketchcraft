@@ -17,6 +17,8 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Coming from SketchUp?** The welcome screen now asks, and one click puts the tools and panels where they are in SketchUp on the
   desktop or SketchUp for Web. The same two themes, Harbor Desktop and Harbor, now lead the Themes window with a picture each.
   (Refs #1038)
+- **Two more supporters in About**: yangtzu520, and one who'd rather stay private. All the Craft apps now thank the same sponsors,
+  because one signing covers them all. Thank you!
 
 ### Fixed
 - **Updates clean up after themselves on Windows.** Every update left its installer in the Temp folder. SketchCraft now deletes
