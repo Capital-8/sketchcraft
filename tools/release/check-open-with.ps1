@@ -3,7 +3,9 @@
 # Only for a throwaway Windows machine (.github/workflows/windows-installers.yml): it installs and uninstalls the app.
 param([Parameter(Mandatory)][string]$Bundles)
 $ErrorActionPreference = 'Stop'
-if (-not $env:CI) { throw 'This installs and uninstalls SketchCraft. It is meant for CI only.' }
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+  throw 'This installs and uninstalls SketchCraft and replaces the default app for .skp files. It only runs on a GitHub machine that is thrown away.'
+}
 
 Add-Type -TypeDefinition @'
 using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;

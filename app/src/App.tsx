@@ -77,7 +77,7 @@ import { SpaceMouseDialog } from "./spacemousedialog";
 import { useSpaceMouseNav } from "./spacemousestore";
 import { previewOpen } from "./modelpreview";
 import { inOneStep, mayReplace } from "./startfresh";
-import { comboFromEvent, commandForCombo, isTypingTarget } from "./keymap";
+import { comboFromEvent, commandForCombo, isTypingTarget, movesFocus } from "./keymap";
 import { editTyped, isAndroidUA, isOpaqueKey, typedToken } from "./typedkeys";
 import { keymap, keyText, useKeymap } from "./keymapstore";
 import { Textures } from "./materialspanel";
@@ -1310,16 +1310,16 @@ function ModelingApp() {
     backAsked.current = true;
     void run({ cmd: "lay_out_parts", on: false });
   }, [run]);
-  const { icons: iconSets, skin, wearSkin, follow, setFollow, wsId, layout: chosenLayout, setLayout, ws, editWs, switchWs, tray, setTray, trayOpen, setTrayOpen } = useLook({ tool, chooseTool, setStyles, setTab });
+  const { icons: iconSets, skin, wearSkin, follow, setFollow, wsId, wsEdits, setWsEdits, layout: chosenLayout, setLayout, ws, editWs, switchWs, tray, setTray, trayOpen, setTrayOpen } = useLook({ tool, chooseTool, setStyles, setTab });
   // tool sets and panels pulled out, docked and locked (#627): a desktop pointer only, kept per layout and workspace
   // a phone has one screen of its own (phoneui.tsx), whatever layout was picked for bigger ones: one bar, the tools by the
   // thumb, and the panels in one drawer that is closed until it is asked for
   /** "Coming from SketchUp?" on the welcome screen: the look picked, or (no) everything back as it was before */
-  const lookBefore = useRef<{ follow: boolean; layout: typeof chosenLayout; tray: boolean; background: Styles["background"] } | null>(null);
+  const lookBefore = useRef<{ follow: boolean; layout: typeof chosenLayout; tray: boolean; background: Styles["background"]; edits: typeof wsEdits } | null>(null);
   const lookFromSketchUp = (id: SketchUpLook) => {
     const worn = SKINS.find((s) => s.id === id);
     if (worn) {
-      lookBefore.current ??= { follow, layout: chosenLayout, tray, background: styles.background };
+      lookBefore.current ??= { follow, layout: chosenLayout, tray, background: styles.background, edits: wsEdits };
       return wearSkin(worn, true);
     }
     const was = lookBefore.current;
@@ -1327,6 +1327,11 @@ function ModelingApp() {
     wearSkin(SKINS[0], false);
     if (was.follow) setFollow(true);
     setLayout(was.layout);
+    // (a layout lets go of where the bars were docked: put that back after it)
+    setWsEdits(() => {
+      store.set("sketchcraft.workspaceEdits", JSON.stringify(was.edits));
+      return was.edits;
+    });
     setTray(was.tray);
     setStyles((st) => ({ ...st, background: was.background }));
     lookBefore.current = null;
@@ -1554,7 +1559,7 @@ function ModelingApp() {
   // keyboard: every key is looked up in your shortcuts (keymap.ts), then runs that command
   useEffect(() => {
     const onKey = async (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target)) return;
+      if (isTypingTarget(e.target) || movesFocus(e, dialogOpen())) return;
       const combo = comboFromEvent(e);
       // a window shows a preview (Simplify, Bend/Taper/Twist): the model under it isn't the person's until Apply, so no
       // shortcut changes it (Undo would move the wrong step, New would keep a preview nobody applied). Escape is the window's.

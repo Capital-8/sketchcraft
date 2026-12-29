@@ -18,7 +18,7 @@ const WHERE: [LinkName, string][] = [
 // order they joined. Kept by hand: add whoever is new when a release is made. Those who also wrote code are in that list.
 const HELPERS = [
   "Tim Rowledge", "Avbpp", "bertrandpoissenot-dotcom", "batoceragaming", "jarekdudzinski", "Capaianca", "iconixgroups", "rfahmi", "TheOriginalEpic",
-  "bulldude", "Optogram", "bigstation17", "pietervanstee", "acitd", "machineabuse", "endirabbit", "israelsantiagoar-hub", "Praveenduddu", "Erndub",
+  "bulldude", "Optogram", "bigstation17", "pietervanstee", "acitd", "machineabuse", "endirabbit", "israelsantiagoar-hub", "Erndub",
   "iamstarstuff9-alt", "bernbout", "vesavlad", "ATechJake", "Fenrir", "zahradnik17", "Common User", "needbrew",
 ];
 

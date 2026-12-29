@@ -97,4 +97,25 @@ await story('a plain click still picks just that one', async () => {
   check((await ghosts()) === 0, 'nothing is left in the view');
 });
 
+await story('End on a side tab goes to the last tab and leaves the model alone', async () => {
+  await X({ cmd: 'shape', shape: 'box', at: [0, 4, 3], width: 1, depth: 1, height: 1 });
+  await p.evaluate(() => localStorage.setItem('sketchcraft.workspaceEdits', JSON.stringify({ model: { showLeft: true } })));
+  await p.reload();
+  const tabs = p.locator('[id^=side-tab-]');
+  await tabs.first().waitFor();
+  await wait(1200);
+  await key('ControlOrMeta+a');
+  await button('ground-each').waitFor({ timeout: 4000 });
+  const before = JSON.stringify((await scene()).faces);
+  await tabs.first().focus();
+  await p.keyboard.press('End');
+  await wait(600);
+  check((await tabs.last().getAttribute('aria-selected')) === 'true', 'the last tab is open');
+  check(JSON.stringify((await scene()).faces) === before, 'nothing dropped');
+  await p.evaluate(() => document.activeElement?.blur());
+  await p.keyboard.press('End');
+  await wait(600);
+  check(JSON.stringify((await scene()).faces) !== before, 'away from the tabs, End drops them');
+});
+
 await done();
