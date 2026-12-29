@@ -38,6 +38,7 @@ const SUITES = [
   ['sheet-editor', 'tools/ui-tests/sheet-editor.mjs', 420],
   ['dockable', 'tools/ui-tests/dockable.mjs', 300],
   ['icon-sets', 'tools/ui-tests/icon-sets.mjs', 120],
+  ['from-sketchup', 'tools/ui-tests/from-sketchup.mjs', 120],
   ['theme-ui-sizing', 'tools/ui-tests/theme-ui-sizing.mjs', 180],
   ['viewport-look', 'tools/ui-tests/viewport-look.mjs', 240],
   ['sheet-tables', 'tools/ui-tests/sheet-tables.mjs', 300],

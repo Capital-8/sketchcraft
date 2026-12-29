@@ -14,6 +14,10 @@ What changed in each SketchCraft release, newest first. The format follows
 - **"Open with" for SketchUp files on Windows.** Right-click a `.skp` file and SketchCraft is in the Open with list. Your default
   app for `.skp` files stays what it is. Suggested by Fenrir.
 
+- **Coming from SketchUp?** The welcome screen now asks, and one click puts the tools and panels where they are in SketchUp on the
+  desktop or SketchUp for Web. The same two themes, Harbor Desktop and Harbor, now lead the Themes window with a picture each.
+  (Refs #1038)
+
 ### Fixed
 - **Updates clean up after themselves on Windows.** Every update left its installer in the Temp folder. SketchCraft now deletes
   the ones it left there, a day after the update. Thanks to Fenrir.
