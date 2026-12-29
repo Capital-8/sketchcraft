@@ -6,6 +6,10 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.30] - 2026-12-28
+
+The feel-at-home version: your tools where SketchUp has them, and objects that line up and land on the ground.
+
 ### Added
 - **Line up and space evenly.** Pick a few groups or components and the Channel Box lines them up by a side or the middle, or
   makes the gaps between them the same. Point at a button to see where things go, and choose one that stays put. (Refs #1022)
@@ -13,10 +17,10 @@ What changed in each SketchCraft release, newest first. The format follows
   them together, as they stand to each other. (Refs #1023)
 - **"Open with" for SketchUp files on Windows.** Right-click a `.skp` file and SketchCraft is in the Open with list. Your default
   app for `.skp` files stays what it is. Suggested by Fenrir.
-
 - **Coming from SketchUp?** The welcome screen now asks, and one click puts the tools and panels where they are in SketchUp on the
   desktop or SketchUp for Web. The same two themes, Harbor Desktop and Harbor, now lead the Themes window with a picture each.
-  (Refs #1038)
+  Prompted by Praveenduddu. (Refs #1038)
+- **A brown leather chair in the Warehouse**, the newest model from the community, by Praveenduddu. (#1013)
 - **Two more supporters in About**: yangtzu520, and one who'd rather stay private. All the Craft apps now thank the same sponsors,
   because one signing covers them all. Thank you!
 
@@ -2758,7 +2762,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.29...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.30...HEAD
+[0.3.30]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.29...v0.3.30
 [0.3.29]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.28...v0.3.29
 [0.3.28]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.27...v0.3.28
 [0.3.27]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.26...v0.3.27
