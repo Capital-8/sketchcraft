@@ -5,7 +5,7 @@ import { withRecent } from "../src/recentmenu";
 import { menusFor } from "../src/menumodel";
 import { describeNativeMenuBar } from "../src/nativemenumodel";
 import type { MenuAction } from "../src/menuactions";
-import { STARTS, startsFor, startsInFeet, welcomeAtStart } from "../src/welcome";
+import { askSketchUp, STARTS, startsFor, startsInFeet, welcomeAtStart } from "../src/welcome";
 
 const store = () => {
   const m = new Map<string, string>();
@@ -111,4 +111,15 @@ it("offers one start per look, in feet where buildings are measured in feet", ()
   // units picked by hand win over both
   expect(startsFor("cm", true).map((s) => s.units)).toEqual(["cm", "cm", "cm"]);
   expect(startsFor("cm", false).map((s) => s.name)).toEqual(["Simple", "Architectural", "Visualization"]);
+});
+
+it('asks "Coming from SketchUp?" until it is answered, and not of someone who picked a theme (#1038)', () => {
+  const s = store();
+  expect(askSketchUp(s)).toBe(true);
+  s.setItem("sketchcraft.fromSketchUp", "no");
+  expect(askSketchUp(s)).toBe(false);
+  const themed = store();
+  themed.setItem("sketchcraft.skin", "midnight");
+  expect(askSketchUp(themed)).toBe(false);
+  expect(askSketchUp({ getItem: () => { throw new Error("blocked"); } })).toBe(false);
 });

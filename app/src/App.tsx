@@ -13,7 +13,7 @@ import { TimeSlider } from "./timeslider";
 import { DopeSheetWindow, GraphEditorWindow } from "./dopesheet";
 import { ChannelBox, ChannelPanel, type PanelTab } from "./channelbox";
 import { Sheet, SheetFoot, SheetHead } from "./sheet";
-import { Welcome, startWords, welcomeAtStart } from "./welcome";
+import { Welcome, startWords, welcomeAtStart, type SketchUpLook } from "./welcome";
 import { cleanLabel, cleanText } from "./pluginclean";
 import { glideOn, setGlide as saveGlide } from "./glide";
 import { readFourViews, saveFourViews } from "./viewport/quad";
@@ -92,7 +92,7 @@ import { withRecent } from "./recentmenu";
 import Viewport, { type Backdrop, type BuildSettings, type FaceStyle, type Styles, type Tool, type ViewportApi } from "./Viewport";
 import { MatchPhoto, type PhotoMatch } from "./matchphoto";
 import { prepareImage } from "./textures";
-import { savedSettings, store } from "./skins";
+import { savedSettings, SKINS, store } from "./skins";
 import { PROFILE_IDS, railingCommand, railingSummary, sweepCommand, sweepSummary } from "./assemblies";
 import { AssemblyOptions } from "./assemblyui";
 import { PRESET_NAME_KEY, STYLE_KEY, STYLE_PRESETS, chosenStyle, presetOf, readChosenStyle, startingStyles, styleForModel } from "./styledefaults";
@@ -1314,6 +1314,23 @@ function ModelingApp() {
   // tool sets and panels pulled out, docked and locked (#627): a desktop pointer only, kept per layout and workspace
   // a phone has one screen of its own (phoneui.tsx), whatever layout was picked for bigger ones: one bar, the tools by the
   // thumb, and the panels in one drawer that is closed until it is asked for
+  /** "Coming from SketchUp?" on the welcome screen: the look picked, or (no) everything back as it was before */
+  const lookBefore = useRef<{ follow: boolean; layout: typeof chosenLayout; tray: boolean; background: Styles["background"] } | null>(null);
+  const lookFromSketchUp = (id: SketchUpLook) => {
+    const worn = SKINS.find((s) => s.id === id);
+    if (worn) {
+      lookBefore.current ??= { follow, layout: chosenLayout, tray, background: styles.background };
+      return wearSkin(worn, true);
+    }
+    const was = lookBefore.current;
+    if (!was) return;
+    wearSkin(SKINS[0], false);
+    if (was.follow) setFollow(true);
+    setLayout(was.layout);
+    setTray(was.tray);
+    setStyles((st) => ({ ...st, background: was.background }));
+    lookBefore.current = null;
+  };
   const phoneUi = useMatches(PHONE);
   const layout = phoneUi ? "floating" : chosenLayout;
   const tabletUi = useMatches(TABLET) && layout !== "web" && layout !== "desktop";
@@ -3014,6 +3031,7 @@ function ModelingApp() {
               setBrowserCopy(null);
               void forgetBrowserCopy();
             }}
+            onLook={phoneUi ? undefined : lookFromSketchUp}
             onClose={() => setShowWelcome(false)}
             onStart={async (s) => {
               if (!(await mayReplace(scene, tr("replace.newTitle"), tr, askYesNo))) return;

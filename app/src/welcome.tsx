@@ -31,6 +31,50 @@ export function setWelcomeAtStart(on: boolean, store: Pick<Storage, "setItem"> |
   }
 }
 
+const ASKED = "sketchcraft.fromSketchUp";
+/** The looks that put things where SketchUp has them; "no" keeps ours. */
+export type SketchUpLook = "harbor-desktop" | "harbor" | "no";
+const FROM_SKETCHUP: [SketchUpLook, string][] = [["harbor-desktop", "welcome.sketchupDesktop"], ["harbor", "welcome.sketchupWeb"], ["no", "welcome.sketchupNo"]];
+
+/** Ask "Coming from SketchUp?" (#1038)? Until it is answered, and not of someone who has already picked a theme. */
+export function askSketchUp(store: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): boolean {
+  try {
+    return !!store && store.getItem(ASKED) === null && store.getItem("sketchcraft.skin") === null;
+  } catch {
+    return false;
+  }
+}
+
+/** The row over the welcome screen: one click puts the tools where they are in SketchUp, live behind the window. */
+function FromSketchUp({ onLook }: { onLook: (look: SketchUpLook) => void }) {
+  const { t } = useLocale();
+  const [look, setLook] = useState<SketchUpLook | null>(null);
+  const pick = (l: SketchUpLook) => {
+    setLook(l);
+    onLook(l);
+    try {
+      localStorage.setItem(ASKED, l);
+    } catch {
+      /* storage unavailable: it asks again next time */
+    }
+  };
+  return (
+    <div className="from-sketchup" data-testid="from-sketchup">
+      <div>
+        <b id="from-sketchup">{t("welcome.sketchup")}</b>
+        <span role="status">{look && look !== "no" ? t("welcome.sketchupWearing").replace("{name}", () => t(`skin.${look}.name`)) : t("welcome.sketchupHint")}</span>
+      </div>
+      <div className="from-sketchup-pick" role="group" aria-labelledby="from-sketchup">
+        {FROM_SKETCHUP.map(([id, words]) => (
+          <button key={id} type="button" aria-pressed={look === id} onClick={() => pick(id)} data-testid={`from-sketchup-${id}`}>
+            {t(words)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** A new, empty model: a look and the units it measures in. */
 export interface Start {
   id: string;
@@ -146,6 +190,7 @@ export function Welcome({
   onOpen,
   onRecent,
   onLearn,
+  onLook,
   onClose,
 }: {
   recent: RecentFile[];
@@ -160,9 +205,12 @@ export function Welcome({
   onOpen: () => void;
   onRecent: (path: string) => void;
   onLearn: () => void;
+  /** a look for someone coming from SketchUp (none: it isn't asked, as on a phone) */
+  onLook?: (look: SketchUpLook) => void;
   onClose: () => void;
 }) {
   const { t } = useLocale();
+  const [asks] = useState(() => askSketchUp()); // (stays up after the answer, so it can be changed)
   const [atStart, setAtStart] = useState(() => welcomeAtStart(undefined, false));
   // the units every start begins in, when the person picks some (kept for next time)
   const [startUnits, setStartUnits] = useState<Units | "">(savedStartUnits);
@@ -184,8 +232,9 @@ export function Welcome({
     <Sheet
       onClose={onClose}
       label={t("welcome.label")}
-      className="welcome"
+      className={asks && onLook ? "welcome asks" : "welcome"}
       width={1080}
+      top={asks && onLook && <FromSketchUp onLook={onLook} />}
       picture={
         <>
           <img key={hero.name} src={hero.picture} alt="" />

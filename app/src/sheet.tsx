@@ -45,8 +45,9 @@ export function SheetClose({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** `picture` puts what the dialog is about on one half (above the controls on a phone), with the choices beside it. */
-export function Sheet({ onClose, label, className, width, picture, children }: { onClose: () => void; label: string; className?: string; width?: number; picture?: ReactNode; children: ReactNode }) {
+/** `top`: a row across the whole width, over the picture and the choices.
+ *  `picture` puts what the dialog is about on one half (above the controls on a phone), with the choices beside it. */
+export function Sheet({ onClose, label, className, width, top, picture, children }: { top?: ReactNode; onClose: () => void; label: string; className?: string; width?: number; picture?: ReactNode; children: ReactNode }) {
   useEscapeToClose(onClose);
   return (
     <div className="sheet-backdrop" onClick={onClose}>
@@ -54,6 +55,7 @@ export function Sheet({ onClose, label, className, width, picture, children }: {
         <SheetClose onClose={onClose} />
         {picture ? (
           <>
+            {top}
             <div className="sheet-hero">{picture}</div>
             <div className="sheet-col">{children}</div>
           </>
