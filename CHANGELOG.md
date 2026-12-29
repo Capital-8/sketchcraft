@@ -11,6 +11,12 @@ What changed in each SketchCraft release, newest first. The format follows
   makes the gaps between them the same. Point at a button to see where things go, and choose one that stays put. (Refs #1022)
 - **Drop to the ground.** Press End to put what you picked on the ground, each object by itself. The Channel Box can also drop
   them together, as they stand to each other. (Refs #1023)
+- **"Open with" for SketchUp files on Windows.** Right-click a `.skp` file and SketchCraft is in the Open with list. Your default
+  app for `.skp` files stays what it is. Suggested by Fenrir.
+
+### Fixed
+- **Updates clean up after themselves on Windows.** Every update left its installer in the Temp folder. SketchCraft now deletes
+  the ones it left there, a day after the update. Thanks to Fenrir.
 
 ## [0.3.29] - 2026-12-28
 

@@ -39,6 +39,15 @@
       "minimumSystemVersion": "10.15",
       "signingIdentity": "-"
     },
+    "windows": {
+      "nsis": {
+        "installerHooks": "windows/open-with.nsh"
+      },
+      "wix": {
+        "fragmentPaths": ["windows/open-with.wxs"],
+        "componentRefs": ["OpenWithSkp"]
+      }
+    },
     "createUpdaterArtifacts": true,
     "fileAssociations": [
       {

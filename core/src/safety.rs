@@ -351,10 +351,50 @@ fn sweep_rendercraft(base: &Path) -> usize {
     sweep_stale(base, &servers, day) + sweep_stale(base, &["window"], day * 7)
 }
 
-/// At startup: the video, Blender and photo scan folders a run that never finished left in the temp folder, a day old or
+/// The folders the updater downloads a Windows installer into and leaves: `SketchCraft-<version>-updater-<random>`
+/// (tauri-plugin-updater's `make_temp_dir`). Only folders named exactly so, not touched for `older_than`, that hold
+/// nothing but our own installer. Returns how many went.
+pub fn sweep_updater_leftovers(base: &Path, older_than: std::time::Duration) -> usize {
+    let ours = |name: &str| -> bool {
+        let Some((version, random)) = name.strip_prefix("SketchCraft-").and_then(|r| r.split_once("-updater-")) else { return false };
+        is_version(version) && !random.is_empty() && random.bytes().all(|b| b.is_ascii_alphanumeric())
+    };
+    let installer = |name: &str| -> bool {
+        name.strip_prefix("SketchCraft-").and_then(|r| r.strip_suffix("-installer.exe").or_else(|| r.strip_suffix("-installer.msi"))).is_some_and(is_version)
+    };
+    let mut gone = 0;
+    for e in std::fs::read_dir(base).into_iter().flatten().flatten() {
+        if !e.file_name().to_str().is_some_and(ours) {
+            continue;
+        }
+        // a link named like ours is left alone, never followed
+        let Ok(meta) = std::fs::symlink_metadata(e.path()) else { continue };
+        if !meta.is_dir() || meta.file_type().is_symlink() {
+            continue;
+        }
+        let old = meta.modified().ok().and_then(|t| crate::clock::system_now().duration_since(t).ok()).is_some_and(|age| age >= older_than);
+        let Ok(files) = std::fs::read_dir(e.path()) else { continue };
+        let only_ours = files.into_iter().all(|f| f.is_ok_and(|f| f.file_name().to_str().is_some_and(installer) && f.file_type().is_ok_and(|t| t.is_file())));
+        if old && only_ours && std::fs::remove_dir_all(e.path()).is_ok() {
+            gone += 1;
+        }
+    }
+    gone
+}
+
+/// "0.3.30": numbers and dots
+fn is_version(v: &str) -> bool {
+    v.split('.').count() == 3 && v.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// At startup: the installers old updates left, the video, Blender and photo scan folders a run that never finished left in the temp folder, a day old or
 /// more, and old copies of a model made for RenderCraft.
 pub fn sweep_render_leftovers() -> usize {
-    sweep_rendercraft(&cache_dir("sketchcraft-rendercraft")) + sweep_stale(&std::env::temp_dir(), &["sketchcraft-video", "sketchcraft-blender", "sketchcraft-scan"], std::time::Duration::from_secs(24 * 3600))
+    let day = std::time::Duration::from_secs(24 * 3600);
+    let temp = std::env::temp_dir();
+    sweep_rendercraft(&cache_dir("sketchcraft-rendercraft"))
+        + sweep_updater_leftovers(&temp, day)
+        + sweep_stale(&temp, &["sketchcraft-video", "sketchcraft-blender", "sketchcraft-scan"], day)
 }
 
 /// What a file looked like when it was last read or written: its modification time, size and (where the system
@@ -794,6 +834,33 @@ mod tests {
         assert_eq!(sweep_stale(base.path(), &["sketchcraft-video", "sketchcraft-blender"], std::time::Duration::ZERO), 2);
         assert!(!video.exists() && !blender.exists());
         assert!(other.exists() && near.exists() && file.exists());
+    }
+
+    #[test]
+    fn old_update_folders_are_swept_and_nothing_else() {
+        let base = TempDir::new("sc-updates").unwrap();
+        let mk = |folder: &str, files: &[&str]| {
+            let p = base.path().join(folder);
+            std::fs::create_dir(&p).unwrap();
+            for f in files {
+                std::fs::write(p.join(f), b"x").unwrap();
+            }
+            p
+        };
+        let ours = [mk("SketchCraft-0.3.29-updater-aB3xY9", &["SketchCraft-0.3.29-installer.exe"]), mk("SketchCraft-0.3.8-updater-Zz01", &["SketchCraft-0.3.8-installer.msi"]), mk("SketchCraft-0.3.7-updater-q", &[])];
+        let keep = [
+            mk("SketchCraft-0.3.29-updater-mine", &["SketchCraft-0.3.29-installer.exe", "house.sketchcraft"]),
+            mk("SketchCraft-0.3.29-updater-", &[]),
+            mk("SketchCraft-notes-updater-abc", &[]),
+            mk("SketchCraft-0.3.29-backup-abc", &[]),
+            mk("OtherApp-0.3.29-updater-abc", &["OtherApp-0.3.29-installer.exe"]),
+        ];
+        let nested = mk("SketchCraft-0.3.6-updater-n", &[]);
+        std::fs::create_dir(nested.join("SketchCraft-0.3.6-installer.exe")).unwrap();
+        assert_eq!(sweep_updater_leftovers(base.path(), std::time::Duration::from_secs(3600)), 0, "an update that is running keeps its folder");
+        assert_eq!(sweep_updater_leftovers(base.path(), std::time::Duration::ZERO), 3);
+        assert!(ours.iter().all(|p| !p.exists()));
+        assert!(keep.iter().all(|p| p.exists()) && nested.exists());
     }
 
     #[test]

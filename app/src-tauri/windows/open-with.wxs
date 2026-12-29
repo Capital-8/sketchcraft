@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Open with" for SketchUp files (.skp): the .msi half. See open-with.nsh, which writes the same entries. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <!-- the program by its folder: [\#Path] belongs to another feature of Tauri's main.wxs, which light refuses (ICE69) -->
+    <DirectoryRef Id="TARGETDIR">
+      <Component Id="OpenWithSkp" Guid="B6C0C3E5-6D0B-4C7C-9E0B-5B1C1E7A2F43">
+        <RegistryKey Root="HKLM" Key="Software\Classes\Applications\sketchcraft-app.exe" ForceDeleteOnUninstall="yes">
+          <RegistryValue Name="FriendlyAppName" Type="string" Value="SketchCraft" KeyPath="yes" />
+          <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[INSTALLDIR]sketchcraft-app.exe&quot; &quot;%1&quot;" />
+          <RegistryValue Key="SupportedTypes" Name=".skp" Type="string" Value="" />
+        </RegistryKey>
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>
