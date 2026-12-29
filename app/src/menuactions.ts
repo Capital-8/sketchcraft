@@ -87,6 +87,7 @@ export interface MenuCtx {
     group: () => void;
     component: () => void;
     explode: () => void;
+    ground: () => void;
     hide: () => void;
     unhide: () => void;
     clearGuides: () => void;
@@ -220,6 +221,7 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("edit.group", c.edit.group, model && (sel.faces > 0 || sel.groups + sel.instances > 1));
   add("edit.makecomponent", c.edit.component, model && (sel.faces > 0 || sel.groups > 0 || sel.instances > 0));
   add("edit.explode", c.edit.explode, model && sel.instances > 0);
+  add("edit.ground", c.edit.ground, model && sel.faces + sel.edges === 0 && sel.groups + sel.instances > 0);
   add("edit.hide", c.edit.hide, model && has);
   add("edit.unhide", c.edit.unhide);
   add("edit.clearguides", c.edit.clearGuides, model);

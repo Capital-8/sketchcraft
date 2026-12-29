@@ -2,6 +2,10 @@
 
 ## Themes
 
+**Coming from SketchUp?** The welcome screen asks the first time. **Desktop** puts on **Harbor Desktop** and **Web** puts on
+**Harbor**, which keep the tools and panels where you know them. **No** keeps things as they were. Both are at the top of Themes
+too, any time.
+
 ![Themes and layouts](../demos/themes-layouts.gif)
 
 **Themes** (top right) sets how SketchCraft looks:

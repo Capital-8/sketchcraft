@@ -15,12 +15,17 @@ import type { Tool } from "./Viewport";
 import { toolTitle } from "./keymapstore";
 import { leftTabs, TOOL_INFO, WORKSPACES, type Layout, type Workspace, type WorkspaceEdits } from "./workspace";
 import { useLocale } from "./locale";
+import harborPicture from "./pictures/theme-harbor.jpg";
+import harborDesktopPicture from "./pictures/theme-harbor-desktop.jpg";
 import { Sheet, SheetClose, SheetFoot, useEscapeToClose } from "./sheet";
 
 /** the tools an icon set can cover (its files are named after these) */
 const TOOL_NAMES = Object.keys(TOOL_INFO);
 /** a built-in theme's name or blurb in the language (your own and shared themes keep what they say) */
 const skinText = (s: Skin, f: "name" | "blurb", t: (id: string) => string) => (SKINS.some((b) => b.id === s.id) ? t(`skin.${s.id}.${f}`) : s[f]);
+
+/** the themes that put things where SketchUp has them (#1038), and what the app looks like in them */
+const FROM_SKETCHUP = [["harbor-desktop", harborDesktopPicture], ["harbor", harborPicture]] as const;
 
 function Mini({ s }: { s: Skin }) {
   const t = s.tokens;
@@ -294,6 +299,26 @@ export function AppearanceDialog({
   };
   const all = [...SKINS, ...mine];
   useEscapeToClose(onClose);
+  /** a theme to click; `picture`: the app wearing it, in place of its colours */
+  const skinCard = (s: Skin, picture?: string) => (
+    <div key={s.id} className={`skin-card ${s.id === current.id ? "on" : ""}`} role="button" tabIndex={0} onClick={() => onPick(s, true)} onKeyDown={(e) => e.key === "Enter" && onPick(s, true)}>
+      {picture ? <img src={picture} alt="" /> : <Mini s={s} />}
+      <span className="name">{skinText(s, "name", t)}</span>
+      <span className="blurb">{picture ? t(`appearance.sketchup.${s.id}`) : skinText(s, "blurb", t)}</span>
+      <button
+        className="btn small ghost"
+        onClick={(e) => {
+          e.stopPropagation();
+          setBefore(current);
+          setOrigin(s.id);
+          setEditing({ ...s, tokens: { ...s.tokens } });
+          onPick(s, s.id !== current.id);
+        }}
+      >
+        {t("appearance.editcolors")}
+      </button>
+    </div>
+  );
   return (
     <div
       className="sheet-backdrop"
@@ -314,27 +339,12 @@ export function AppearanceDialog({
           </label>
         )}
         {!editing && (
-          <div className="skin-grid">
-            {all.map((s) => (
-              <div key={s.id} className={`skin-card ${s.id === current.id ? "on" : ""}`} role="button" tabIndex={0} onClick={() => onPick(s, true)} onKeyDown={(e) => e.key === "Enter" && onPick(s, true)}>
-                <Mini s={s} />
-                <span className="name">{skinText(s, "name", t)}</span>
-                <span className="blurb">{skinText(s, "blurb", t)}</span>
-                <button
-                  className="btn small ghost"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setBefore(current);
-                    setOrigin(s.id);
-                    setEditing({ ...s, tokens: { ...s.tokens } });
-                    onPick(s, s.id !== current.id);
-                  }}
-                >
-                  {t("appearance.editcolors")}
-                </button>
-              </div>
-            ))}
-          </div>
+          <>
+            <div className="theme-h">{t("welcome.sketchup")} <span className="muted small">{t("appearance.sketchup.hint")}</span></div>
+            <div className="skin-grid from-sketchup-looks">{FROM_SKETCHUP.map(([id, picture]) => skinCard(SKINS.find((s) => s.id === id)!, picture))}</div>
+            <div className="theme-h">{t("appearance.others")}</div>
+            <div className="skin-grid">{all.filter((s) => !FROM_SKETCHUP.some(([id]) => id === s.id)).map((s) => skinCard(s))}</div>
+          </>
         )}
         {!editing && (
           <>

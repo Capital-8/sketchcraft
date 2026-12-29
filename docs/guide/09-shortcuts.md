@@ -32,6 +32,7 @@ full list, and **Shift+S** to find any command by name.
 | Option/Alt + click an edge | add its edge loop to the selection (add Shift for its ring) |
 | ⌘= / ⌘- | grow / shrink the selection by a step of neighbours |
 | Shift+H | show hidden geometry as faint dashed lines |
+| End | drop the picked groups and components to the ground |
 
 On Windows and Linux, ⌘ is Ctrl.
 

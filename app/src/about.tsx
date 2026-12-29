@@ -18,14 +18,15 @@ const WHERE: [LinkName, string][] = [
 // order they joined. Kept by hand: add whoever is new when a release is made. Those who also wrote code are in that list.
 const HELPERS = [
   "Tim Rowledge", "Avbpp", "bertrandpoissenot-dotcom", "batoceragaming", "jarekdudzinski", "Capaianca", "iconixgroups", "rfahmi", "TheOriginalEpic",
-  "bulldude", "Optogram", "bigstation17", "pietervanstee", "acitd", "machineabuse", "endirabbit", "israelsantiagoar-hub", "Praveenduddu", "Erndub",
+  "bulldude", "Optogram", "bigstation17", "pietervanstee", "acitd", "machineabuse", "endirabbit", "israelsantiagoar-hub", "Erndub",
   "iamstarstuff9-alt", "bernbout", "vesavlad", "ATechJake", "Fenrir", "zahradnik17", "Common User", "needbrew",
 ];
 
-// People who fund SketchCraft's code signing (GitHub Sponsors). Named supporters first, then the ones who chose to stay
+// People who fund the code signing that all our apps share (GitHub Sponsors); BridgeCraft, RenderCraft and SCORMCraft have the
+// same list, so change all four together. Named supporters first, then the ones who chose to stay
 // private (shown as "Private sponsor"). Kept by hand, unlike the code thank-you, which is read from git history.
-const SUPPORTERS = ["Alvaro Celis", "Clark Wray", "Endi Rabbit"];
-const PRIVATE_SUPPORTERS = 2;
+const SUPPORTERS = ["Alvaro Celis", "Clark Wray", "Endi Rabbit", "yangtzu520"];
+const PRIVATE_SUPPORTERS = 3;
 
 export function AboutDialog({ onClose }: { onClose: () => void }) {
   const { t } = useLocale();

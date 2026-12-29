@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { COMMANDS, DEFAULT_STATE, PRESETS, assign, comboFromEvent, commandForCombo, exportKeymap, formatCombo, holderOf, importKeymap, isTypingTarget, normalizeCombo, parseSaved, presetBindings, readKeymap, reservedReason, resetOne, resolveKeymap, withPreset } from "../src/keymap";
+import { COMMANDS, DEFAULT_STATE, PRESETS, assign, comboFromEvent, commandForCombo, exportKeymap, formatCombo, holderOf, importKeymap, isTypingTarget, movesFocus, normalizeCombo, parseSaved, presetBindings, readKeymap, reservedReason, resetOne, resolveKeymap, withPreset } from "../src/keymap";
 import { TOOL_INFO } from "../src/workspace";
 
 const ev = (o: Partial<KeyboardEvent> & { key: string }) => ({ code: "", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...o });
@@ -311,4 +311,12 @@ describe("isTypingTarget", () => {
     expect(isTypingTarget({ tagName: "BUTTON" } as unknown as EventTarget)).toBe(false);
     expect(isTypingTarget({} as unknown as EventTarget)).toBe(false);
   });
+});
+
+it("leaves End and the like to a tab list, a menu or an open window (End drops the selection otherwise)", () => {
+  const press = (key: string, defaultPrevented = false) => ({ key, defaultPrevented });
+  expect(movesFocus(press("End"), false)).toBe(false);
+  expect(movesFocus(press("End", true), false)).toBe(true);
+  expect(movesFocus(press("End"), true)).toBe(true);
+  expect(movesFocus(press("m", true), true)).toBe(false);
 });

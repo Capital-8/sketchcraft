@@ -54,7 +54,8 @@ the commands it could not match. Details are in [Keyboard shortcuts](09-shortcut
 
 **File › Open…** and **File › Import…** (⌘I) read `.skp` files from SketchUp 6 to 8 and from 2013 onward, which covers
 files saved by SketchUp Make 2017. You get the geometry, groups, components, colors and textures (the pictures, at the size SketchUp gives them)
-([Files](05-files.md#opening-other-formats)). Also:
+([Files](05-files.md#opening-other-formats)). On Windows and macOS you can also right-click the file and choose **Open with ›
+SketchCraft**; SketchUp stays the default if it is now. (On Windows this needs the installer, not the portable ZIP.) Also:
 
 - **Dimensions** (linear ones) come in as dimensions attached to what they measure. Radial dimensions, free text labels
   with leaders and annotations in 2021 and later files are left out; the import result says how many.

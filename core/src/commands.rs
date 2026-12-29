@@ -115,7 +115,7 @@ fn hex_rgb(s: &str) -> Result<[f32; 3]> {
 
 impl Command {
     pub fn mutates(&self) -> bool {
-        if let Command::FixModel { dry_run: true, .. } | Command::Decimate { dry_run: true, .. } | Command::PluginData { value: None, .. } = self {
+        if let Command::Align { dry_run: true, .. } | Command::DropToGround { dry_run: true, .. } | Command::FixModel { dry_run: true, .. } | Command::Decimate { dry_run: true, .. } | Command::PluginData { value: None, .. } = self {
             return false;
         }
         !matches!(
@@ -1596,7 +1596,7 @@ impl Engine {
             c @ (
                 Command::New { .. } | Command::Rect { .. } | Command::Polygon { .. } | Command::Polygons { .. } | Command::Line { .. } |
                 Command::Circle { .. } | Command::Torus { .. } | Command::Arc { .. } | Command::Spline { .. } | Command::Bezier { .. } | Command::CurvePoints { .. } | Command::CurveEdit { .. } | Command::MakeFaces { .. } | Command::Flatten { .. } | Command::Offset { .. } | Command::FollowMe { .. } | Command::Loft(_) | Command::Scad { .. } |
-                Command::Pushpull { .. } | Command::Move { .. } | Command::Rotate { .. } | Command::Scale { .. } |
+                Command::Pushpull { .. } | Command::Move { .. } | Command::Align { .. } | Command::DropToGround { .. } | Command::Rotate { .. } | Command::Scale { .. } |
                 Command::Duplicate { .. } | Command::Array { .. } | Command::Delete { .. } | Command::Reverse { .. }
             ) => self.run_draw(c),
             c @ (
