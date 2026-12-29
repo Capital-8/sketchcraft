@@ -110,6 +110,12 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   return ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName.toUpperCase()) || el.isContentEditable === true || el.getAttribute?.("role") === "textbox";
 }
 
+/** Home, End and the Page keys belong to what has the keyboard: a tab list or menu that has just used one (it cancels the
+ *  event), or an open window, where they scroll. No shortcut runs then, or End would drop the selection to the ground. */
+export function movesFocus(e: Pick<KeyboardEvent, "key" | "defaultPrevented">, windowOpen: boolean): boolean {
+  return ["Home", "End", "PageUp", "PageDown"].includes(e.key) && (e.defaultPrevented || windowOpen);
+}
+
 export const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 const GLYPH: Record<string, string> = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Backspace: "⌫", Enter: "↵", Escape: "Esc" };

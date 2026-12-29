@@ -31,6 +31,18 @@ await story('one picked: only Drop, which End does too', async () => {
   check((await button('ground-together').count()) === 0, 'and one Drop button');
 });
 
+await story('End on a tab goes to the last tab and leaves the model alone', async () => {
+  const before = JSON.stringify((await scene()).faces);
+  const tab = p.locator('[id^=side-tab-]').first();
+  await tab.focus();
+  await p.keyboard.press('End');
+  await wait(500);
+  check((await p.locator('[id^=side-tab-]').last().getAttribute('aria-selected')) === 'true', 'the last tab is open');
+  check(JSON.stringify((await scene()).faces) === before, 'nothing dropped');
+  await tab.click();
+  await p.evaluate(() => document.activeElement?.blur());
+});
+
 await story('all picked: the panel offers to line them up', async () => {
   await key('ControlOrMeta+a');
   await button('align-0-low').waitFor({ timeout: 4000 });

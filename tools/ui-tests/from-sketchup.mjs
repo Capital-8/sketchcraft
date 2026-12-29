@@ -16,6 +16,12 @@ const welcome = async () => {
 const row = p.getByTestId('from-sketchup');
 const pick = async (id) => (await p.getByTestId(`from-sketchup-${id}`).click(), await wait(300));
 
+const edits = () => p.evaluate(() => localStorage.getItem('sketchcraft.workspaceEdits'));
+await p.evaluate(() => localStorage.setItem('sketchcraft.workspaceEdits', JSON.stringify({ model: { dock: 'left' } })));
+await p.reload();
+await p.waitForSelector('canvas');
+await wait(1500);
+
 await story('a new person is asked; Desktop goes on behind the window', async () => {
   await welcome();
   check(await row.isVisible(), 'the row is over the welcome screen');
@@ -35,6 +41,7 @@ await story('Web, then No: everything is as it was', async () => {
   await pick('no');
   const k = await kept();
   check(k.skinMode === 'system' && k.layout === 'classic', `it follows the system again, in the first layout (${JSON.stringify(k)})`);
+  check((await edits())?.includes('"dock":"left"'), `and the tool bar is docked where it was (${await edits()})`);
   await shot('no');
 });
 
@@ -50,7 +57,9 @@ await story('Themes begins with the two, a picture each', async () => {
   await p.locator('[title*="heme"]').filter({ visible: true }).first().click();
   const cards = p.locator('.from-sketchup-looks .skin-card');
   check((await cards.count()) === 2, 'Harbor Desktop and Harbor');
-  check(await cards.locator('img').evaluateAll((all) => all.every((i) => i.complete && i.naturalWidth > 0)), 'their pictures are there');
+  const loaded = () => cards.locator('img').evaluateAll((all) => all.every((i) => i.complete && i.naturalWidth > 0));
+  for (let t = 0; t < 4000 && !(await loaded()); t += 100) await wait(100);
+  check(await loaded(), 'their pictures are there');
   check((await p.locator('.skin-card', { has: p.locator('.name', { hasText: /^Harbor$/ }) }).count()) === 1, 'each is listed once');
   await shot('themes');
   await cards.nth(1).click();
