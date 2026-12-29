@@ -6,6 +6,9 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **A new supporter in About**: Evan Witek. Thank you!
+
 ## [0.3.30] - 2026-12-28
 
 The feel-at-home version: your tools where SketchUp has them, and objects that line up and land on the ground.
