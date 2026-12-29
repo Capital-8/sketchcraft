@@ -1,0 +1,94 @@
+{
+ "version": 1,
+ "license": "CC0-1.0",
+ "categories": [
+  {
+   "id": "community",
+   "name": "Community",
+   "packs": [
+    {
+     "id": "shared-by-builders",
+     "name": "Shared by builders",
+     "models": [
+      {
+       "id": "brown-leather-chair-6d45bfbb",
+       "name": "Brown Leather Chair",
+       "description": "A tufted wingback armchair in brown leather with carved dark wood legs. Modeled by Praveen Duddu; coloured by SketchCraft.",
+       "by": "Praveen Duddu",
+       "tags": [
+        "community"
+       ],
+       "variants": [
+        {
+         "variant": "default",
+         "size": [
+          0.711,
+          0.65,
+          1
+         ],
+         "faces": 0,
+         "model": {
+          "file": "brown-leather-chair-6d45bfbb.sketchcraft",
+          "path": "community/shared-by-builders/brown-leather-chair-6d45bfbb.sketchcraft",
+          "bytes": 3962680,
+          "sha256": "6d45bfbbe58915860764daafb334e67864db99748c4fff8c923c9d7c596ec23f"
+         },
+         "thumbnail": {
+          "file": "brown-leather-chair-6d45bfbb.png",
+          "path": "community/shared-by-builders/brown-leather-chair-6d45bfbb.png",
+          "bytes": 114302,
+          "sha256": "40f9f2f21a0417dc1db19a2b90973b137d7f22a7d45241afc82eeb297107041f"
+         },
+         "view": {
+          "file": "brown-leather-chair-6d45bfbb.view.json",
+          "path": "community/shared-by-builders/brown-leather-chair-6d45bfbb.view.json",
+          "bytes": 2864102,
+          "sha256": "011bccd551173cf9ad07e1375b9d56a2e3c7e3318cab73c3ce3418e99d1de457"
+         }
+        }
+       ]
+      },
+      {
+       "id": "table-die-7dd14a55",
+       "name": "Table die",
+       "description": "A standard 16 mm table die with rounded edges and 21 sunken black pips, laid out so opposite sides add to 7. A single solid group, ready to drop into a game table or a board-game scene.",
+       "by": "Jason Sutter",
+       "tags": [
+        "community"
+       ],
+       "variants": [
+        {
+         "variant": "default",
+         "size": [
+          0.016,
+          0.016,
+          0.016
+         ],
+         "faces": 891,
+         "model": {
+          "file": "table-die-7dd14a55.sketchcraft",
+          "path": "community/shared-by-builders/table-die-7dd14a55.sketchcraft",
+          "bytes": 283895,
+          "sha256": "7dd14a5537426fb512aa7b3ecde7cf1218b5762942973d42fb47e669d20285fe"
+         },
+         "thumbnail": {
+          "file": "table-die-7dd14a55.png",
+          "path": "community/shared-by-builders/table-die-7dd14a55.png",
+          "bytes": 102661,
+          "sha256": "2be63e84f86f7350e85be75459126eec86fc5da0056e0cb917797d0ce52beef0"
+         },
+         "view": {
+          "file": "table-die-7dd14a55.view.json",
+          "path": "community/shared-by-builders/table-die-7dd14a55.view.json",
+          "bytes": 342130,
+          "sha256": "417f7f0aa912592a31ccff94d5689306168c5898e72ff58bb1c6316c93a74abf"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
