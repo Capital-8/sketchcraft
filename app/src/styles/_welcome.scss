@@ -277,3 +277,71 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+/* "Coming from SketchUp?" (#1038), across the top */
+.sheet.staged.welcome.asks {
+  grid-template-rows: auto minmax(0, 1fr);
+  height: min(740px, calc(100vh - 48px));
+}
+
+.sheet.staged > .from-sketchup {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 12px 60px 12px 20px; // (the window's ✕ is at the right)
+  border-bottom: 1px solid var(--line);
+  background: var(--accent-soft);
+
+  > div:first-child {
+    flex: 1 1 260px;
+  }
+
+  b {
+    display: block;
+    font-size: 15px;
+  }
+
+  span {
+    color: var(--muted);
+    font-size: 13px;
+  }
+}
+
+.from-sketchup-pick {
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--panel);
+
+  button {
+    min-height: 36px;
+    padding: 0 16px;
+    border: 0;
+    border-left: 1px solid var(--line);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:first-child {
+      border-left: 0;
+    }
+
+    &:hover {
+      background: var(--accent-soft);
+    }
+
+    &:focus-visible {
+      outline-offset: -3px;
+    }
+
+    &[aria-pressed="true"] {
+      background: var(--accent);
+      color: var(--panel);
+    }
+  }
+}

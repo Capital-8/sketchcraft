@@ -65,6 +65,8 @@ const viewButton = async (name) => {
   await wait(300);
 };
 const sel = () => p.evaluate(() => window.__sketchcraftLive.current.sel);
+// so many tiles, once the engine has made them (a busy machine takes longer than the next key)
+const tiles = async (n) => ((await until((s) => (s.instances ?? []).length === n, 6000)).instances ?? []).length;
 const tileAt = (s, x, y) => (s.instances ?? []).some((i) => near(i.transform[12], x, 0.004) && near(i.transform[13], y, 0.004));
 
 await story('a chess board: a board, a dark tile, 32 copies', async () => {
@@ -115,18 +117,21 @@ await story('a chess board: a board, a dark tile, 32 copies', async () => {
   await key('Space');
   await click([0.025, 0.025, 0.033]);
   await copyMove([0, 0, 0.03], [0.1, 0, 0.03]);
+  await tiles(2);
   await type('x3');
-  check((await instances()) === 4, `Option-M a copy 10 cm along, "x3": a row of 4 (${await instances()})`);
+  check((await tiles(4)) === 4, `Option-M a copy 10 cm along, "x3": a row of 4 (${await instances()})`);
   await key('Space');
   await box([-0.02, 0.06, 0.033], [0.42, -0.02, 0.033]);
   check((await sel()).instances.length === 4, `a window round the row picks the 4 tiles and not the board (${(await sel()).instances.length})`);
   await copyMove([0, 0, 0.03], [0.05, 0.05, 0.03]);
-  check((await instances()) === 8, `a copy of the row stepped one square diagonally: 8 (${await instances()})`);
+  check((await tiles(8)) === 8, `a copy of the row stepped one square diagonally: 8 (${await instances()})`);
   await key('Space');
   await box([-0.02, 0.11, 0.033], [0.42, -0.02, 0.033]);
   check((await sel()).instances.length === 8, `a window round both rows: 8 tiles (${(await sel()).instances.length})`);
   await copyMove([0, 0, 0.03], [0, 0.1, 0.03]);
+  await tiles(16);
   await type('x3');
+  await tiles(32);
   s = await scene();
   check((await instances()) === 32, `the two rows copied 10 cm up, "x3": all 32 dark squares (${await instances()})`);
   const pattern = [0, 1, 2, 3, 4, 5, 6, 7].every((r) => [0, 1, 2, 3].every((c) => tileAt(s, c * 0.1 + (r % 2) * 0.05, r * 0.05)));

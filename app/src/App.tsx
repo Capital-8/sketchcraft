@@ -13,7 +13,7 @@ import { TimeSlider } from "./timeslider";
 import { DopeSheetWindow, GraphEditorWindow } from "./dopesheet";
 import { ChannelBox, ChannelPanel, type PanelTab } from "./channelbox";
 import { Sheet, SheetFoot, SheetHead } from "./sheet";
-import { Welcome, startWords, welcomeAtStart } from "./welcome";
+import { Welcome, startWords, welcomeAtStart, type SketchUpLook } from "./welcome";
 import { cleanLabel, cleanText } from "./pluginclean";
 import { glideOn, setGlide as saveGlide } from "./glide";
 import { readFourViews, saveFourViews } from "./viewport/quad";
@@ -77,7 +77,7 @@ import { SpaceMouseDialog } from "./spacemousedialog";
 import { useSpaceMouseNav } from "./spacemousestore";
 import { previewOpen } from "./modelpreview";
 import { inOneStep, mayReplace } from "./startfresh";
-import { comboFromEvent, commandForCombo, isTypingTarget } from "./keymap";
+import { comboFromEvent, commandForCombo, isTypingTarget, movesFocus } from "./keymap";
 import { editTyped, isAndroidUA, isOpaqueKey, typedToken } from "./typedkeys";
 import { keymap, keyText, useKeymap } from "./keymapstore";
 import { Textures } from "./materialspanel";
@@ -92,12 +92,13 @@ import { withRecent } from "./recentmenu";
 import Viewport, { type Backdrop, type BuildSettings, type FaceStyle, type Styles, type Tool, type ViewportApi } from "./Viewport";
 import { MatchPhoto, type PhotoMatch } from "./matchphoto";
 import { prepareImage } from "./textures";
-import { savedSettings, store } from "./skins";
+import { savedSettings, SKINS, store } from "./skins";
 import { PROFILE_IDS, railingCommand, railingSummary, sweepCommand, sweepSummary } from "./assemblies";
 import { AssemblyOptions } from "./assemblyui";
 import { PRESET_NAME_KEY, STYLE_KEY, STYLE_PRESETS, chosenStyle, presetOf, readChosenStyle, startingStyles, styleForModel } from "./styledefaults";
 import { aiHere, AiPanel } from "./aipanel";
 import { groupCommand } from "./holes";
+import { groundCommand, lineupIds } from "./lineup";
 import { ShapesPanel } from "./shapespanel";
 import { panelTabs, readSideTab, shownTab, SIDE_TAB_KEY, stepTab, type SideTab } from "./sidetabs";
 import { useLook } from "./uselook";
@@ -1309,10 +1310,32 @@ function ModelingApp() {
     backAsked.current = true;
     void run({ cmd: "lay_out_parts", on: false });
   }, [run]);
-  const { icons: iconSets, skin, wearSkin, follow, setFollow, wsId, layout: chosenLayout, setLayout, ws, editWs, switchWs, tray, setTray, trayOpen, setTrayOpen } = useLook({ tool, chooseTool, setStyles, setTab });
+  const { icons: iconSets, skin, wearSkin, follow, setFollow, wsId, wsEdits, setWsEdits, layout: chosenLayout, setLayout, ws, editWs, switchWs, tray, setTray, trayOpen, setTrayOpen } = useLook({ tool, chooseTool, setStyles, setTab });
   // tool sets and panels pulled out, docked and locked (#627): a desktop pointer only, kept per layout and workspace
   // a phone has one screen of its own (phoneui.tsx), whatever layout was picked for bigger ones: one bar, the tools by the
   // thumb, and the panels in one drawer that is closed until it is asked for
+  /** "Coming from SketchUp?" on the welcome screen: the look picked, or (no) everything back as it was before */
+  const lookBefore = useRef<{ follow: boolean; layout: typeof chosenLayout; tray: boolean; background: Styles["background"]; edits: typeof wsEdits } | null>(null);
+  const lookFromSketchUp = (id: SketchUpLook) => {
+    const worn = SKINS.find((s) => s.id === id);
+    if (worn) {
+      lookBefore.current ??= { follow, layout: chosenLayout, tray, background: styles.background, edits: wsEdits };
+      return wearSkin(worn, true);
+    }
+    const was = lookBefore.current;
+    if (!was) return;
+    wearSkin(SKINS[0], false);
+    if (was.follow) setFollow(true);
+    setLayout(was.layout);
+    // (a layout lets go of where the bars were docked: put that back after it)
+    setWsEdits(() => {
+      store.set("sketchcraft.workspaceEdits", JSON.stringify(was.edits));
+      return was.edits;
+    });
+    setTray(was.tray);
+    setStyles((st) => ({ ...st, background: was.background }));
+    lookBefore.current = null;
+  };
   const phoneUi = useMatches(PHONE);
   const layout = phoneUi ? "floating" : chosenLayout;
   const tabletUi = useMatches(TABLET) && layout !== "web" && layout !== "desktop";
@@ -1416,6 +1439,15 @@ function ModelingApp() {
   const hideSelection = async () => {
     await run({ cmd: "hide", ids: selIds(sel) });
     setSel(EMPTY);
+  };
+
+  /** End (#1023): each picked group and component down to the ground, or up to it */
+  const dropToGround = async () => {
+    const ids = lineupIds(sel);
+    if (!ids.length) return;
+    const r = await run(groundCommand(ids));
+    const locked = (r.locked as number[] | undefined)?.length ?? 0;
+    if (r.ok && locked) say(tr("lineup.locked").replace("{n}", () => String(locked)));
   };
 
   // ⌘V: a copy of the clipboard, selected, with Move ready to place it.
@@ -1527,7 +1559,7 @@ function ModelingApp() {
   // keyboard: every key is looked up in your shortcuts (keymap.ts), then runs that command
   useEffect(() => {
     const onKey = async (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target)) return;
+      if (isTypingTarget(e.target) || movesFocus(e, dialogOpen())) return;
       const combo = comboFromEvent(e);
       // a window shows a preview (Simplify, Bend/Taper/Twist): the model under it isn't the person's until Apply, so no
       // shortcut changes it (Undo would move the wrong step, New would keep a preview nobody applied). Escape is the window's.
@@ -1668,6 +1700,7 @@ function ModelingApp() {
       { id: "edit.shrinksel", label: tr("menu.shrinkSel"), hint: tr("menu.edit"), run: () => void growSelection(true) },
       { id: "edit.delete", label: tr("menu.delete"), hint: hn("menu.edit", "palette.d.selection"), run: () => void deleteSelection() },
       { id: "edit.makecomponent", label: tr("palette.makeComponent"), hint: hn("menu.edit", "palette.d.selFacesGroups"), run: () => void makeComponent() },
+      { id: "edit.ground", label: tr("lineup.ground"), hint: tr("menu.edit"), run: () => void dropToGround() },
       { id: "edit.unhide", label: tr("menu.unhide"), hint: tr("menu.edit"), run: () => void run({ cmd: "unhide" }) },
       { label: tr("menu.resetAxes"), hint: tr("palette.d.resetAxes"), run: () => void run({ cmd: "set_axes", reset: true }) },
       {
@@ -1818,6 +1851,7 @@ function ModelingApp() {
       group: () => void groupSelection(),
       component: () => void makeComponent(),
       explode: () => void explodeSelection(),
+      ground: () => void dropToGround(),
       hide: () => void hideSelection(),
       unhide: () => void run({ cmd: "unhide" }),
       clearGuides: () => void run({ cmd: "clear_guides" }),
@@ -3002,6 +3036,7 @@ function ModelingApp() {
               setBrowserCopy(null);
               void forgetBrowserCopy();
             }}
+            onLook={phoneUi ? undefined : lookFromSketchUp}
             onClose={() => setShowWelcome(false)}
             onStart={async (s) => {
               if (!(await mayReplace(scene, tr("replace.newTitle"), tr, askYesNo))) return;

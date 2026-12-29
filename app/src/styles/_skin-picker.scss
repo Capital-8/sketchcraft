@@ -123,3 +123,19 @@
   margin-bottom: 10px;
   cursor: pointer;
 }
+
+/* the themes for people coming from SketchUp lead the window, with a picture of the app each */
+.from-sketchup-looks {
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  margin-bottom: 14px;
+
+  img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    object-position: left top;
+    border: 1px solid var(--line);
+    border-radius: calc(var(--radius) / 2);
+  }
+}

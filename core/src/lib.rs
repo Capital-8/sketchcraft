@@ -68,6 +68,7 @@ pub mod import;
 pub mod importmesh;
 pub mod intersect;
 pub mod layout;
+pub mod lineup;
 pub mod library;
 pub mod live;
 pub mod mcp;

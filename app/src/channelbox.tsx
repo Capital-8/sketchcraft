@@ -21,6 +21,7 @@ import { formatLength, parseOneLength } from "./units";
 import { usePartSize } from "./usepartsize";
 import { PartSettings } from "./partsettings";
 import { HoleControls } from "./holes";
+import { LineUp } from "./lineup";
 import { keyAt, rest, snap, toFrame, type ObjectChannel } from "./anim";
 import { setAnim, useAnim } from "./animstore";
 import { poseValues, splitTransform, turnBetween, type V3 } from "./animkey";
@@ -334,8 +335,10 @@ export function ChannelBox({ scene, sel, setSel, run, member, api, animate, onTo
       {/* a ready-made shape (#1020): its sizes come first */}
       {!animate && <HoleControls scene={scene} sel={sel} run={run} setSel={setSel} onToast={onToast} />}
       {!animate && one?.kind === "group" && <PartSettings group={one.id} scene={scene} run={run} shapesOnly />}
+      {!animate && objs.length > 1 && <LineUp scene={scene} sel={sel} run={run} api={api} onToast={onToast} />}
       {section(t("cb.translate"), ["px", "py", "pz"])}
       {AX.map((x, i) => field(`${t("cb.translate")} ${x}`, (["px", "py", "pz"] as const)[i], len, toLen, metric ? units : undefined, tipFor("p"), cantRead))}
+      {!animate && objs.length === 1 && <LineUp scene={scene} sel={sel} run={run} api={api} onToast={onToast} />}
       {section(t("cb.rotate"), ["rx", "ry", "rz"])}
       {AX.map((x, i) => field(`${t("cb.rotate")} ${x}`, (["rx", "ry", "rz"] as const)[i], deg, toNum, "°", tipFor("r")))}
       {section(t("cb.scale"), ["sx", "sy", "sz"])}

@@ -57,6 +57,18 @@ degrees around X, Y or Z, and **Flip** mirrors it along an axis. Below are
 **Make group**, **Make component**, **Hide** and **Delete**, then **Layers**
 (tags). Paint and textures are folded away under **Paint and textures**.
 
+### Line up, space evenly, drop to the ground
+
+Pick two or more groups or components. The Channel Box shows **Line up**, with a row for left to right, front to back and up and
+down: line them up by one side, by the middle, or by the other side. Point at a button to see in the view where things would go;
+click to do it. With three or more, the last button of a row makes the gaps between them the same, and the two at the ends stay.
+
+They line up with the outer edges of everything picked, unless one of them **stays put**: choose it in the list, or press the
+arrow beside the list and click it in the view.
+
+**Drop to the ground** (**End**) puts things down on the ground, or up onto it when they are below. **Each one** drops every
+object by itself; **Together** keeps them as they stand to each other. Locked objects stay where they are.
+
 ### Move a single corner
 
 ![Move grabs the corner under the cursor](../demos/move-corner.gif)

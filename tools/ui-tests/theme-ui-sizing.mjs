@@ -41,6 +41,12 @@ try {
     const panel = page.locator(panelSelector);
     const tool = page.locator('.toolbar .tool:not(.more)').first();
     const icon = tool.locator('svg, img');
+    // the bars fit their tools a moment after they are first drawn: measure once the size holds still
+    for (let last = 0, still = 0; still < 5; await page.waitForTimeout(80)) {
+      const now = await width(tool);
+      still = now === last ? still + 1 : 0;
+      last = now;
+    }
     const standardPanel = await width(panel);
     const standardTool = await width(tool);
     const standardIcon = await width(icon);
