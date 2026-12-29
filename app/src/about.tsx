@@ -22,10 +22,11 @@ const HELPERS = [
   "iamstarstuff9-alt", "bernbout", "vesavlad", "ATechJake", "Fenrir", "zahradnik17", "Common User", "needbrew",
 ];
 
-// People who fund SketchCraft's code signing (GitHub Sponsors). Named supporters first, then the ones who chose to stay
+// People who fund the code signing that all our apps share (GitHub Sponsors); BridgeCraft, RenderCraft and SCORMCraft have the
+// same list, so change all four together. Named supporters first, then the ones who chose to stay
 // private (shown as "Private sponsor"). Kept by hand, unlike the code thank-you, which is read from git history.
-const SUPPORTERS = ["Alvaro Celis", "Clark Wray", "Endi Rabbit"];
-const PRIVATE_SUPPORTERS = 2;
+const SUPPORTERS = ["Alvaro Celis", "Clark Wray", "Endi Rabbit", "yangtzu520"];
+const PRIVATE_SUPPORTERS = 3;
 
 export function AboutDialog({ onClose }: { onClose: () => void }) {
   const { t } = useLocale();
