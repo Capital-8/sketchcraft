@@ -86,6 +86,7 @@ export const MENUS: Menu[] = [
         ],
       },
       act("file.rendercraft", "menu.renderCraft"),
+      act("file.rcpictures", "menu.rcPictures"),
       act("file.render", "menu.render"),
       act("file.renderblender", "menu.renderBlender"),
       SEP,

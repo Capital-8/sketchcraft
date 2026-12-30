@@ -14,6 +14,8 @@ export interface View {
 /** What the flow needs from the app; tests pass their own. */
 export interface Io {
   view: View | null;
+  /** the file the model is saved in: what is made of it in RenderCraft is listed under that */
+  file?: string | null;
   say: (text: string, bad?: boolean) => void;
   confirm: (title: string, hint: string, ok: string) => Promise<boolean>;
   t: (id: string) => string;
@@ -27,8 +29,8 @@ let busy = false;
 const viewArg = (io: Pick<Io, "view" | "t">) => io.view && { name: io.t("rc.view"), eye: io.view.eye, target: io.view.target, fov: io.view.fov };
 
 /** Send the model as it is now to its RenderCraft window (the live link). It never opens one: false when that was closed. */
-export async function updateRenderCraft(io: Pick<Io, "view" | "t" | "invoke">): Promise<boolean> {
-  return (io.invoke ?? invoke)<boolean>("rendercraft_update", { view: viewArg(io) });
+export async function updateRenderCraft(io: Pick<Io, "view" | "file" | "t" | "invoke">): Promise<boolean> {
+  return (io.invoke ?? invoke)<boolean>("rendercraft_update", { view: viewArg(io), file: io.file ?? null });
 }
 
 /** The one click. True once the model is in RenderCraft; false when it was called off, or the reason was shown. */
@@ -37,7 +39,7 @@ export async function openInRenderCraft(io: Io): Promise<boolean> {
   busy = true;
   const call = io.invoke ?? invoke;
   const { t } = io;
-  const open = () => call<string>("rendercraft_open", { view: viewArg(io) });
+  const open = () => call<string>("rendercraft_open", { view: viewArg(io), file: io.file ?? null });
   const done = (did: string) => (io.say(t(did === "updated" ? "rc.updated" : "rc.opened")), true);
   try {
     try {

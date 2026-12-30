@@ -8,6 +8,9 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ### Added
 - **A new supporter in About**: Evan Witek. Thank you!
+- **Pictures from RenderCraft.** File › Pictures from RenderCraft… shows the pictures and films you saved there of the model
+  that is open, the newest first. Click one to see it in its folder. The files stay where you put them, and it needs the next
+  RenderCraft. (rendercraft#117)
 
 ### Fixed
 - **Walls drawn with the Line tool always fill in.** On a shape that wasn't square to the axes, the last line could close a wall

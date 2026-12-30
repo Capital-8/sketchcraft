@@ -5,6 +5,10 @@
 //! and starts RenderCraft on it with `--follow`. RenderCraft then watches that file: the next time, SketchCraft only
 //! writes the copy again and the open window takes it in, with the lights and the film made there kept.
 //!
+//! What was made of the model (rendercraft#117): beside the copy, `model.json` says which of the person's files it is of,
+//! and RenderCraft adds each picture and film it saves of it to `pictures.json`. File > Pictures from RenderCraft shows the
+//! ones of the model that is open. They stay where the person saved them, and only files on that list are read.
+//!
 //! Getting it: only after the person said yes. The latest release is looked up at GitHub's fixed address, the file
 //! must come from that project's own releases, its SHA-256 must be the one GitHub worked out, and it must be signed by
 //! RenderCraft's maker, or it isn't used.
@@ -84,6 +88,85 @@ pub fn write_copy(to: &Path, bytes: &[u8]) -> Result<(), String> {
     let dir = to.parent().ok_or("no folder")?;
     std::fs::create_dir_all(dir).map_err(|e| format!("can't make {}: {e}", dir.display()))?;
     crate::photocraft::write_file_safely(to, bytes)
+}
+
+const MODEL: &str = "model.json";
+const LIST: &str = "pictures.json";
+const BIGGEST_LIST: u64 = 4 << 20;
+const BIGGEST_PICTURE: u64 = 256 << 20;
+/// The most that are shown, the newest.
+const MOST_SHOWN: usize = 60;
+
+/// Say which file the copy is of, before the copy itself is written: `None` for a model that hasn't been saved yet.
+pub fn say_model(copy: &Path, file: Option<&str>) -> Result<(), String> {
+    let to = copy.with_file_name(MODEL);
+    let said = serde_json::json!({ "model": file }).to_string();
+    // (the live link comes by after every change)
+    if std::fs::read(&to).is_ok_and(|was| was == said.as_bytes()) {
+        return Ok(());
+    }
+    write_copy(&to, said.as_bytes())
+}
+
+#[derive(serde::Deserialize)]
+struct Made {
+    model: String,
+    file: PathBuf,
+    /// ms since 1970
+    at: u64,
+}
+
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct Shown {
+    pub path: String,
+    pub name: String,
+    pub at: u64,
+    pub film: bool,
+}
+
+fn ends(p: &Path, kinds: &[&str]) -> bool {
+    p.extension().is_some_and(|e| kinds.iter().any(|k| e.eq_ignore_ascii_case(k)))
+}
+
+/// Everything RenderCraft listed, in its order. One line that makes no sense doesn't take the others with it.
+fn listed(copy: &Path) -> Vec<Made> {
+    let at = copy.with_file_name(LIST);
+    if !std::fs::metadata(&at).is_ok_and(|m| m.is_file() && m.len() <= BIGGEST_LIST) {
+        return vec![];
+    }
+    let Some(all) = std::fs::read(&at).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) else { return vec![] };
+    let made = all["pictures"].as_array().cloned().unwrap_or_default().into_iter().filter_map(|p| serde_json::from_value::<Made>(p).ok());
+    made.filter(|p| p.file.is_absolute() && ends(&p.file, &["png", "jpg", "jpeg", "mp4", "gif"])).collect()
+}
+
+/// The pictures and films made of `file`, the newest first; not those that have been moved or deleted since.
+pub fn pictures(copy: &Path, file: &str) -> Vec<Shown> {
+    let mut all: Vec<Made> = listed(copy).into_iter().filter(|p| p.model == file).collect();
+    all.sort_by_key(|p| std::cmp::Reverse(p.at));
+    let there = all.into_iter().filter(|p| p.file.is_file()).take(MOST_SHOWN);
+    there.map(|p| Shown { path: p.file.to_string_lossy().into_owned(), name: p.file.file_name().unwrap_or_default().to_string_lossy().into_owned(), at: p.at, film: ends(&p.file, &["mp4", "gif"]) }).collect()
+}
+
+/// One of the listed pictures, small, as a data: URL.
+pub fn small(copy: &Path, path: &str) -> Result<String, String> {
+    use base64::Engine as _;
+    let path = Path::new(path);
+    if !ends(path, &["png", "jpg", "jpeg"]) || !listed(copy).iter().any(|p| p.file == path) {
+        return Err("that isn't one of RenderCraft's pictures".into());
+    }
+    let e = |e: &dyn std::fmt::Display| format!("{} can't be shown: {e}", path.display());
+    let m = std::fs::metadata(path).map_err(|x| e(&x))?;
+    if !m.is_file() || m.len() > BIGGEST_PICTURE {
+        return Err(e(&"it's too big"));
+    }
+    let mut read = image::ImageReader::open(path).and_then(|r| r.with_guessed_format()).map_err(|x| e(&x))?;
+    let mut limits = image::Limits::default();
+    (limits.max_image_width, limits.max_image_height, limits.max_alloc) = (Some(16384), Some(16384), Some(1 << 30));
+    read.limits(limits);
+    let small = read.decode().map_err(|x| e(&x))?.thumbnail(480, 480).to_rgb8();
+    let mut out = std::io::Cursor::new(vec![]);
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82).encode_image(&small).map_err(|x| e(&x))?;
+    Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(out.into_inner())))
 }
 
 /// The RenderCraft windows started from here that may still be open, and the copy each reads.
@@ -332,6 +415,42 @@ mod tests {
         remove(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn the_pictures_of_the_open_model_are_shown_and_no_others() {
+        let d = temp("pictures");
+        let copy = d.join("rendercraft/0123456789abcdef/live.sketchcraft");
+        say_model(&copy, Some("/me/House.sketchcraft")).unwrap();
+        assert_eq!(std::fs::read_to_string(copy.with_file_name(MODEL)).unwrap(), r#"{"model":"/me/House.sketchcraft"}"#);
+        say_model(&copy, None).unwrap();
+        assert_eq!(std::fs::read_to_string(copy.with_file_name(MODEL)).unwrap(), r#"{"model":null}"#);
+        assert!(pictures(&copy, "/me/House.sketchcraft").is_empty());
+        let (wide, new, film, shed, secret) = (d.join("wide.png"), d.join("new.JPG"), d.join("f.mp4"), d.join("shed.png"), d.join("secret.png"));
+        for p in [&wide, &shed, &secret] {
+            image::RgbImage::from_pixel(1200, 300, image::Rgb([200, 40, 10])).save(p).unwrap();
+        }
+        std::fs::write(&new, "not a picture").unwrap();
+        std::fs::write(&film, "film").unwrap();
+        let made = |m: &str, f: &Path, at: u64| serde_json::json!({"model": m, "file": f, "at": at});
+        let house = "/me/House.sketchcraft";
+        let list = serde_json::json!({"pictures": [made(house, &wide, 1), made("/me/Shed.sketchcraft", &shed, 2), {"odd": 1}, made(house, &film, 3), made(house, &new, 4),
+            made(house, &d.join("gone.png"), 5), made(house, Path::new("near.png"), 6), made(house, &d.join("run.sh"), 7)]});
+        std::fs::write(copy.with_file_name(LIST), list.to_string()).unwrap();
+        let shown = pictures(&copy, house);
+        assert_eq!(shown.iter().map(|s| (s.name.as_str(), s.film)).collect::<Vec<_>>(), [("new.JPG", false), ("f.mp4", true), ("wide.png", false)]);
+        // a small one is made of a listed picture, in its own shape
+        let url = small(&copy, wide.to_str().unwrap()).unwrap();
+        let p = image::load_from_memory(&crate::photocraft::decode_data_url(&url).unwrap()).unwrap();
+        assert_eq!((p.width(), p.height()), (480, 120));
+        // nothing else is read: a picture that isn't listed, a film, or one that isn't what its name says
+        for no in [&secret, &film, &new, &d.join("gone.png")] {
+            assert!(small(&copy, no.to_str().unwrap()).is_err(), "{}", no.display());
+        }
+        // a list that makes no sense is an empty one
+        std::fs::write(copy.with_file_name(LIST), "{").unwrap();
+        assert!(pictures(&copy, house).is_empty());
+        remove(&d);
     }
 
     #[test]

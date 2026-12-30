@@ -207,6 +207,9 @@ at the top of the Render window, shows your model there from the view you are in
   released, puts it with your own apps and opens it. Nothing asks for an administrator password.
 - **Changed the model?** Choose **Open in RenderCraft** again. The window that is open takes the new version in, and
   keeps the lights and the film you made there.
+- **Looking for a picture you made?** **File › Pictures from RenderCraft…** lists the pictures and films you saved there of
+  the model that is open, the newest first. Click one to see it in its folder. Save the model before you open it in
+  RenderCraft: one without a file has no list. If you move or rename the model's file, its list starts again.
 - **It's somewhere else?** Set `SKETCHCRAFT_RENDERCRAFT` to the full path of the program.
 - It works on a Mac, Windows or Linux computer, not on a phone or in the browser.
 
