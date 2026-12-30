@@ -154,7 +154,9 @@ fn a_plan_on_a_sheet_prints_it_to_scale() {
     use sketchcraft::draft::{self, ir::Prim};
     use sketchcraft::layout::{PageSpec, ViewportSpec};
     let mut e = Engine::new();
-    run(&mut e, json!({"cmd": "rect", "from": [0, 0, 0], "to": [6, 4, 0]}));
+    // (a plan needs a wall to cut)
+    let f = run(&mut e, json!({"cmd": "rect", "from": [0, 0, 0], "to": [6, 0.2, 0]}))["face"].clone();
+    run(&mut e, json!({"cmd": "pushpull", "face": f, "distance": 2.5, "toward": [0, 0, 1]}));
     run(&mut e, json!({"cmd": "text", "at": [1, 1, 0], "text": "Kitchen", "height": 0.25, "angle": 90}));
     let texts = |scale: &str| {
         let vp = ViewportSpec { view: "plan".into(), cut: Some(1.2), floor: Some(0.0), scale: Some(scale.into()), x: 20.0, y: 20.0, w: 260.0, h: 170.0, ..Default::default() };
