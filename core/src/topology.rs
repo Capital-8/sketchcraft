@@ -6,7 +6,7 @@
 //!  - A line that closes a flat loop of lines makes a face.
 
 use crate::geom;
-use crate::model::{pairs, Face, Id, Model, WELD};
+use crate::model::{pairs, Face, Id, Model, VIEW_ROUNDING, WELD};
 use anyhow::Result;
 use glam::DVec3;
 use std::collections::{BTreeSet, HashMap};
@@ -267,7 +267,27 @@ impl Model {
 
     /// Is the way from `a` along `path` flat?
     fn flat_so_far(&self, a: Id, path: &[Id]) -> bool {
-        planar(&std::iter::once(a).chain(path.iter().copied()).map(|v| self.p(v)).collect::<Vec<_>>())
+        nearly_planar(&std::iter::once(a).chain(path.iter().copied()).map(|v| self.p(v)).collect::<Vec<_>>())
+    }
+
+    /// Where the corners of a loop that is flat but for the view's rounding go to make it flat: (place in the loop, new
+    /// point). Only corners no face uses yet move; the plane is the one the others are on.
+    fn leveled(&self, lp: &[Id]) -> Vec<(usize, DVec3)> {
+        let on: BTreeSet<Id> = lp.iter().copied().collect();
+        let held: BTreeSet<Id> = self.faces.values().flat_map(|f| f.outer.iter().chain(f.holes.iter().flatten())).copied().filter(|v| on.contains(v)).collect();
+        let all = self.pts(lp);
+        let fixed: Vec<DVec3> = lp.iter().filter(|v| held.contains(v)).map(|&v| self.p(v)).collect();
+        let mut n = geom::newell(&all);
+        let o = fixed.first().copied().unwrap_or(all[0]);
+        // turn the plane until it holds the fixed corners: through the one farthest off, then the one farthest from that line
+        if let Some(d) = fixed.iter().map(|p| *p - o).max_by(|x, y| x.length_squared().total_cmp(&y.length_squared())).and_then(|d| d.try_normalize()) {
+            let side = fixed.iter().map(|p| (*p - o).reject_from_normalized(d)).max_by(|x, y| x.length_squared().total_cmp(&y.length_squared()));
+            let by_three = side.filter(|s| s.length() > 1e-3).and_then(|s| d.cross(s).try_normalize());
+            n = by_three.or_else(|| n.reject_from_normalized(d).try_normalize()).unwrap_or(n);
+        }
+        let moved: Vec<(usize, DVec3)> = lp.iter().enumerate().filter(|(_, v)| !held.contains(v)).map(|(i, &v)| (i, self.p(v) - n * (self.p(v) - o).dot(n))).collect();
+        // held corners close together say little about a plane far from them: then nothing moves
+        if moved.iter().any(|(i, p)| p.distance(all[*i]) > 2.0 * VIEW_ROUNDING) { Vec::new() } else { moved }
     }
 
     /// Faces for the smallest flat loops through the new edge a-b: one on each
@@ -293,7 +313,7 @@ impl Model {
             .into_iter()
             .filter(|c| {
                 let pts = self.pts(c);
-                geom::area(&pts) > 1e-9 && planar(&pts) && !self.faces.values().any(|f| same(&f.outer, c))
+                geom::area(&pts) > 1e-9 && nearly_planar(&pts) && !self.faces.values().any(|f| same(&f.outer, c))
             })
             .map(|c| (geom::area(&self.pts(&c)), c))
             .collect();
@@ -317,7 +337,11 @@ impl Model {
             if made.len() == 2 {
                 break;
             }
-            let pts = self.pts(&c);
+            let mut pts = self.pts(&c);
+            let level = if planar(&pts) { Vec::new() } else { self.leveled(&c) };
+            for (at, p) in &level {
+                pts[*at] = *p;
+            }
             let n = geom::newell(&pts);
             let (u, v) = geom::basis(n);
             let mid = geom::to2d(&[interior_point(&pts, n)], u, v)[0];
@@ -343,7 +367,17 @@ impl Model {
             if overlaps || covers {
                 continue;
             }
-            if let Ok(id) = self.add_face(c.clone()) {
+            let before: Vec<(Id, DVec3)> = level.iter().map(|(at, _)| (c[*at], self.p(c[*at]))).collect();
+            for (at, p) in &level {
+                self.vertices.get_mut(&c[*at]).unwrap().p = *p;
+            }
+            let face = self.add_face(c.clone());
+            if face.is_err() {
+                for (v, p) in before {
+                    self.vertices.get_mut(&v).unwrap().p = p;
+                }
+            }
+            if let Ok(id) = face {
                 if made.is_empty() {
                     planes = plane_cache(self);
                 }
@@ -380,12 +414,22 @@ fn same(a: &[Id], b: &[Id]) -> bool {
 }
 
 fn planar(pts: &[DVec3]) -> bool {
+    flat_within(pts, 1e-6)
+}
+
+/// Flat but for the view's rounding (`VIEW_ROUNDING`), and never looser than a thousandth of the loop's size.
+fn nearly_planar(pts: &[DVec3]) -> bool {
+    let (lo, hi) = pts.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+    flat_within(pts, (lo.distance(hi) * 1e-3).clamp(1e-6, VIEW_ROUNDING))
+}
+
+fn flat_within(pts: &[DVec3], tol: f64) -> bool {
     let n = geom::newell_raw(pts);
     if n.length() < 1e-12 {
         return true; // still collinear: any plane works
     }
     let n = n.normalize();
-    pts.iter().all(|p| (*p - pts[0]).dot(n).abs() < 1e-6)
+    pts.iter().all(|p| (*p - pts[0]).dot(n).abs() < tol)
 }
 
 /// A point strictly inside a planar loop (centroid if it works, else a nudge

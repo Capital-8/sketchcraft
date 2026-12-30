@@ -27,6 +27,9 @@ pub fn below_min_size(len: f64) -> bool {
 }
 /// How near an existing vertex a drawn line end must be to land on it (see `Model::heal_point`).
 pub const HEAL: f64 = 1e-4;
+/// How far off a point picked in the view can be: the view gets coordinates rounded to 0.01 mm (see `scene::Arr`), so
+/// what it snaps to is up to 0.0087 mm from the model, and a point worked out from two of those a little more.
+pub const VIEW_ROUNDING: f64 = 2e-5;
 const PLANAR: f64 = 1e-5;
 /// The least area (model units squared) two faces on one plane must share to be split along each other's outline.
 const CROSSING_MIN_AREA: f64 = 1e-9;
@@ -1127,6 +1130,55 @@ impl Model {
             }
         }
         best.map_or(p, |(_, q)| q)
+    }
+
+    /// Where an end of a line picked in the view lands: `heal_point`, else on an edge it is within the view's rounding
+    /// of. On an edge that isn't square to the axes, a point picked "On Edge" is that far beside it (#1050).
+    pub(crate) fn heal_end(&self, p: DVec3) -> DVec3 {
+        let q = self.heal_point(p);
+        if q != p || self.vertices.values().any(|v| v.group == self.active_group && v.p == p) {
+            return q;
+        }
+        let mut best: Option<(f64, DVec3)> = None;
+        for e in self.edges.values().filter(|e| e.group == self.active_group) {
+            crate::deadline::poll();
+            let (a, b) = (self.p(e.a), self.p(e.b));
+            let ab = b - a;
+            let t = (p - a).dot(ab) / ab.length_squared();
+            if !(t > 0.0 && t < 1.0) {
+                continue;
+            }
+            let on = a + ab * t;
+            let d = on.distance(p);
+            if d < VIEW_ROUNDING && best.map_or(true, |(b, _)| d < b) {
+                best = Some((d, on));
+            }
+        }
+        best.map_or(p, |(_, on)| on)
+    }
+
+    /// Is there no vertex or edge of the active group at `p`?
+    pub(crate) fn is_free(&self, p: DVec3) -> bool {
+        !self.vertices.values().any(|v| v.group == self.active_group && v.p.distance(p) < WELD) && self.edge_through(p).is_none()
+    }
+
+    /// A free point picked in the view, without the view's rounding: where two of its coordinates are a vertex's (it
+    /// was lined up with that one along an axis) it takes them from the vertex, and the others move by `d`.
+    pub(crate) fn lined_up(&self, p: DVec3, d: DVec3) -> DVec3 {
+        const NEAR: f64 = VIEW_ROUNDING / 2.0;
+        let mut pins: [Option<f64>; 3] = [None; 3];
+        for v in self.vertices.values().filter(|v| v.group == self.active_group) {
+            crate::deadline::poll();
+            let near = |k: usize| (v.p[k] - p[k]).abs() < NEAR;
+            if (0..3).filter(|&k| near(k)).count() == 2 {
+                for k in (0..3).filter(|&k| near(k)) {
+                    if pins[k].map_or(true, |x| (v.p[k] - p[k]).abs() < (x - p[k]).abs()) {
+                        pins[k] = Some(v.p[k]);
+                    }
+                }
+            }
+        }
+        DVec3::from_array([0, 1, 2].map(|k| pins[k].unwrap_or(p[k] + d[k])))
     }
 
     pub fn vertex_in(&mut self, p: DVec3, group: Option<Id>) -> Id {

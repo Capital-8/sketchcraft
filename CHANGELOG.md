@@ -9,6 +9,12 @@ What changed in each SketchCraft release, newest first. The format follows
 ### Added
 - **A new supporter in About**: Evan Witek. Thank you!
 
+### Fixed
+- **Walls drawn with the Line tool always fill in.** On a shape that wasn't square to the axes, the last line could close a wall
+  that then stayed empty, and a line drawn from edge to edge might not cut the face. Reported by evpix. (#1050)
+- **Render more counts right after Stop.** A pass that finished after you pressed Stop was counted, so the next go could do fewer
+  samples than you asked for. By Selfbound. (#1052)
+
 ## [0.3.30] - 2026-12-28
 
 The feel-at-home version: your tools where SketchUp has them, and objects that line up and land on the ground.

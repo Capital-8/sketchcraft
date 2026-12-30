@@ -19,7 +19,7 @@ const WHERE: [LinkName, string][] = [
 const HELPERS = [
   "Tim Rowledge", "Avbpp", "bertrandpoissenot-dotcom", "batoceragaming", "jarekdudzinski", "Capaianca", "iconixgroups", "rfahmi", "TheOriginalEpic",
   "bulldude", "Optogram", "bigstation17", "pietervanstee", "acitd", "machineabuse", "endirabbit", "israelsantiagoar-hub", "Erndub",
-  "iamstarstuff9-alt", "bernbout", "vesavlad", "ATechJake", "Fenrir", "zahradnik17", "Common User", "needbrew",
+  "iamstarstuff9-alt", "bernbout", "vesavlad", "ATechJake", "Fenrir", "zahradnik17", "Common User", "needbrew", "evpix",
 ];
 
 // People who fund the code signing that all our apps share (GitHub Sponsors); BridgeCraft, RenderCraft and SCORMCraft have the
