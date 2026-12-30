@@ -200,8 +200,9 @@ fn random_shape(d: &mut Dice) -> Value {
 
 /// How many shapes the storm draws, and what the whole of it may take: before the lines and corners were found
 /// through an index, each new shape took seconds once the plan was crowded, and a hundred of them took minutes.
+/// (GitHub's machines take 30 to 62 seconds for it, so the limit leaves the slow ones room.)
 const STORM_SHAPES: usize = 110;
-const STORM_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+const STORM_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
 const SLOWEST_SHAPE_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
 
 #[test]
