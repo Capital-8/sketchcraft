@@ -21,6 +21,8 @@ What changed in each SketchCraft release, newest first. The format follows
   edit one and they all change. Walls and whole floor plans still come in as loose lines. (Refs #851)
 - **CAD text keeps its size, angle and lines.** Room names and notes from DXF and DWG files lie on the plan the way they were drawn, in
   the 3D view, in pictures and on plan sheets, instead of all showing at one size. (Refs #851)
+- **Imported floor plans print on sheets.** A plan view now draws the lines of a DXF or DWG drawing lying on its floor, under any walls
+  you have built on it. Before, only its text printed. Drawings imported earlier need importing again. (Refs #851)
 
 ### Security
 - **The plugin library and the Warehouse must be signed.** SketchCraft now refuses their lists unless they carry the project's

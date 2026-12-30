@@ -1479,6 +1479,9 @@ fn import_inner(m: &mut Model, ps: Vec<(i32, String)>, name: &str, units: Option
     VISITS.with(|v| v.set(0));
     for (layer, shapes) in by_layer {
         let g = m.begin_group(layer.clone());
+        if let Some(g) = m.groups.get_mut(&g) {
+            g.drawing = true;
+        }
         let mut b = Bulk::new(g);
         b.walls = wallish(&layer);
         b.hidden = hidden.contains(&layer);

@@ -102,7 +102,7 @@ says which one and why.
 | `.sketchcraft` | SketchCraft | your own models (**Import…** is named for it: **Import SketchCraft, SketchUp, glTF/GLB, LayOut, CAD or OBJ…**) |
 | `.skp` | SketchUp 6 to 8 and 2013 onward | geometry, groups, components, colors and textures |
 | `.layout` | SketchUp LayOut | each page becomes editable linework, labels, dimensions, filled shapes and picture faces; layers become tags |
-| `.dwg`, `.dxf` | AutoCAD and most CAD apps | DXF works on its own, text or binary. DWG needs a free helper (below). Layers become tags with their color, line weight and dashes; layers that are off or frozen come in hidden. A block, such as a door or a chair, becomes a component. Text keeps its size and angle; pick the Text tool to read a long note whole or delete one |
+| `.dwg`, `.dxf` | AutoCAD and most CAD apps | DXF works on its own, text or binary. DWG needs a free helper (below). Layers become tags with their color, line weight and dashes; layers that are off or frozen come in hidden. A block, such as a door or a chair, becomes a component. Text keeps its size and angle; pick the Text tool to read a long note whole or delete one. A plan on a sheet prints the drawing's lines |
 | `.ifc` | Revit, ArchiCAD and other BIM apps | needs a free helper (below). Each element becomes a group, tagged by storey |
 | `.gltf`, `.glb` | glTF 2.0 | static triangle meshes with embedded buffers and images |
 | `.fbx` | Blender, game and 3D apps | |

@@ -271,6 +271,10 @@ pub struct Group {
     /// the solids and holes it was made of, given back by Ungroup (see `holes`)
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::holes::lenient")]
     pub kept: Option<crate::holes::Kept>,
+    /// a layer of a CAD drawing brought in: floor plans print its lines that lie on their floor, which they otherwise
+    /// leave out as the floor's own outline (#851)
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub drawing: bool,
 }
 
 /// A model file written before 0.3.6 holds the absolute path of the library file; keep only its name,
@@ -3361,7 +3365,7 @@ impl Model {
                         r
                     });
                     let axes = g.axes.map(|[o, x, y]| [(DVec3::from(o) + by).to_array(), x, y]);
-                    self.groups.insert(new, Group { name: name.unwrap_or_else(|| format!("{} copy", g.name)), tag: g.tag.clone(), hidden: false, parent, locked: false, recipe, axes, cut: g.cut.clone(), hole: g.hole, kept: g.kept.as_ref().map(|k| k.moved(glam::DMat4::from_translation(by))) });
+                    self.groups.insert(new, Group { name: name.unwrap_or_else(|| format!("{} copy", g.name)), tag: g.tag.clone(), hidden: false, parent, locked: false, recipe, axes, cut: g.cut.clone(), hole: g.hole, drawing: g.drawing, kept: g.kept.as_ref().map(|k| k.moved(glam::DMat4::from_translation(by))) });
                     if let Some(p) = parent {
                         index.kids.entry(p).or_default().push(new);
                     }
@@ -4059,6 +4063,27 @@ impl Model {
 
     /// Dissolve a group: its geometry, groups and placements move up to
     /// the group it sat in.
+    /// The groups that are part of a CAD drawing: those marked as one, and what sits inside them.
+    pub(crate) fn drawing_groups(&self) -> std::collections::HashSet<Id> {
+        let mut out = std::collections::HashSet::new();
+        if !self.groups.values().any(|g| g.drawing) {
+            return out;
+        }
+        for &id in self.groups.keys() {
+            let mut up = Some(id);
+            // (a file's parents could go round in a circle)
+            for _ in 0..=crate::nesting::MAX_NEST {
+                let Some(g) = up.and_then(|u| self.groups.get(&u)) else { break };
+                if g.drawing {
+                    out.insert(id);
+                    break;
+                }
+                up = g.parent;
+            }
+        }
+        out
+    }
+
     pub fn ungroup(&mut self, gid: Id) -> Result<()> {
         let g = self.groups.remove(&gid).ok_or_else(|| anyhow!("{gid} is not a group"))?;
         let up = g.parent;
