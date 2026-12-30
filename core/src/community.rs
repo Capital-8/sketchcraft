@@ -74,7 +74,7 @@ fn plain(m: &Model, roots: Option<&[Id]>, tags_off: &BTreeSet<&str>, left: &mut 
             continue;
         }
         let parent = g.parent.filter(|p| asked(Some(*p)));
-        out.groups.insert(k, Group { name: label(&g.name), tag: None, hidden: false, parent, locked: false, recipe: None, axes: None, cut: None, hole: false, kept: None });
+        out.groups.insert(k, Group { name: label(&g.name), tag: None, hidden: false, parent, locked: false, recipe: None, axes: None, cut: None, hole: false, kept: None, drawing: false });
     }
     for (&k, f) in m.faces.iter().filter(|(_, f)| asked(f.group)) {
         if f.hidden || !seen(f.group) {

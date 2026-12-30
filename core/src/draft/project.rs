@@ -24,9 +24,16 @@ fn plan_points(bm: &Model, v: &ViewportSpec, z: f64, same: Option<&crate::sectio
             &own
         }
     };
-    let mut pts: Vec<(f64, f64)> = cut.segments.iter().flat_map(|(a, b)| [(a.x, a.y), (b.x, b.y)]).collect();
-    // dimension strings on this floor count toward the plan's size
     let floor = v.floor.unwrap_or(z - 1.22);
+    let mut pts: Vec<(f64, f64)> = cut.segments.iter().flat_map(|(a, b)| [(a.x, a.y), (b.x, b.y)]).collect();
+    if pts.is_empty() {
+        // nothing stands here: a CAD drawing lying on the floor is the plan
+        let groups = bm.drawing_groups();
+        if !groups.is_empty() {
+            pts.extend(bm.world_edges().iter().filter(|e| on_drawing(bm, &groups, e, floor)).flat_map(|e| [(e.a.x, e.a.y), (e.b.x, e.b.y)]));
+        }
+    }
+    // dimension strings on this floor count toward the plan's size
     pts.extend(dims_on_floor(bm, floor));
     let mut extras = if v.callouts { plan_extras(bm, floor, z, !v.marks.is_empty()) } else { PlanExtras::default() };
     if v.no_auto_dims {
@@ -35,6 +42,19 @@ fn plan_points(bm: &Model, v: &ViewportSpec, z: f64, same: Option<&crate::sectio
     }
     pts.extend(extras.reach.iter().copied());
     Ok((pts, extras, floor))
+}
+
+/// Is `e` a line of a CAD drawing (one of `groups`) that lies on the floor of a plan?
+fn on_drawing(m: &Model, groups: &std::collections::HashSet<crate::model::Id>, e: &crate::components::WEdge, floor: f64) -> bool {
+    let flat = |z: f64| z > floor - 0.02 && z < floor + 0.05;
+    if groups.is_empty() || e.soft || !flat(e.a.z) || !flat(e.b.z) {
+        return false;
+    }
+    let group = match e.path.first() {
+        Some(i) => m.instances.get(i).and_then(|i| i.parent),
+        None => m.edges.get(&e.owner).and_then(|e| e.group),
+    };
+    group.is_some_and(|g| groups.contains(&g))
 }
 
 /// A floor plan viewport: the section at height `z` as vector paths, to scale (or fitted).
@@ -62,7 +82,16 @@ pub(super) fn plan(cv: &mut Cv, m: &Model, bm: &Model, v: &ViewportSpec, z: f64,
     // plan +Y is up the sheet
     let to = |px: f64, py: f64| -> (f64, f64) { ((cx + (px - mx) * k) * PT, y(cy - (py - my) * k)) };
     let units = if m.units.is_empty() { "m" } else { m.units.as_str() };
+    let drawing = m.drawing_groups();
     cv.clipped(v.x * PT, y(v.y + v.h), v.w * PT, v.h * PT, |cv| {
+        // a CAD drawing lying on this floor, under everything built on it
+        if !drawing.is_empty() {
+            let base = pens.ink(pens.thin);
+            pens.with_edges(m, |edges| for e in edges.iter().filter(|e| on_drawing(m, &drawing, e, floor)) {
+                let pen = pens.for_tag(&m.drafting, e.tag.as_deref(), e.draft.as_deref(), base.clone(), false);
+                cv.line(to(e.a.x, e.a.y), to(e.b.x, e.b.y), &pen);
+            });
+        }
         // cut walls: solid dark on paper; pale with white outlines on a blueprint; holes left open (even-odd);
         // a tag's cut style fills its regions its own way (`cut_region`)
         for r in &cut.regions {
@@ -91,6 +120,9 @@ pub(super) fn plan(cv: &mut Cv, m: &Model, bm: &Model, v: &ViewportSpec, z: f64,
             let (lo, hi) = (e.a.z.min(e.b.z), e.a.z.max(e.b.z));
             if lo < floor + 0.02 && hi < floor + 0.02 {
                 continue; // lying on the floor: the floor's own outline, not a thing on it
+            }
+            if on_drawing(m, &drawing, e, floor) {
+                continue; // drawn already, underneath
             }
             if lo < floor - 0.01 || hi > z + 1e-3 {
                 continue;
