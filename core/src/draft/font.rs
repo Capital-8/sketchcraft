@@ -192,6 +192,55 @@ pub fn width(s: &str, size: f64, bold: bool) -> f64 {
         / 1000.0
 }
 
+/// A glyph's closed outlines for a text size of 1, y up from the baseline, its curves cut into short lines. Filled
+/// non-zero.
+pub fn outline(face: usize, g: u16) -> Vec<Vec<[f64; 2]>> {
+    use skrifa::outline::{DrawSettings, OutlinePen};
+    #[derive(Default)]
+    struct P(Vec<Vec<[f64; 2]>>);
+    impl P {
+        /// Four pieces of a curve from where the pen is.
+        fn curve(&mut self, at: impl Fn(f64, [f64; 2]) -> [f64; 2]) {
+            if let Some(from) = self.0.last().and_then(|r| r.last()).copied() {
+                (1..=4).for_each(|i| self.to(at(i as f64 / 4.0, from)));
+            }
+        }
+        fn to(&mut self, p: [f64; 2]) {
+            if let Some(r) = self.0.last_mut() {
+                r.push(p);
+            }
+        }
+    }
+    impl OutlinePen for P {
+        fn move_to(&mut self, x: f32, y: f32) {
+            self.0.push(vec![[x as f64, y as f64]]);
+        }
+        fn line_to(&mut self, x: f32, y: f32) {
+            self.to([x as f64, y as f64]);
+        }
+        fn quad_to(&mut self, bx: f32, by: f32, x: f32, y: f32) {
+            let (b, c) = ([bx as f64, by as f64], [x as f64, y as f64]);
+            self.curve(|t, a| [0, 1].map(|k| (1.0 - t).powi(2) * a[k] + 2.0 * t * (1.0 - t) * b[k] + t * t * c[k]));
+        }
+        fn curve_to(&mut self, bx: f32, by: f32, cx: f32, cy: f32, x: f32, y: f32) {
+            let (b, c, e) = ([bx as f64, by as f64], [cx as f64, cy as f64], [x as f64, y as f64]);
+            self.curve(|t, a| {
+                let u = 1.0 - t;
+                [0, 1].map(|k| u * u * u * a[k] + 3.0 * u * u * t * b[k] + 3.0 * u * t * t * c[k] + t * t * t * e[k])
+            });
+        }
+        fn close(&mut self) {}
+    }
+    let f = &fonts().faces[face];
+    let mut p = P::default();
+    if let Some(o) = f.font.outline_glyphs().get(Gid::new(g as u32)) {
+        let _ = o.draw(DrawSettings::unhinted(Size::unscaled(), LocationRef::default()), &mut p);
+    }
+    let k = 1.0 / f.upem as f64;
+    p.0.iter_mut().flatten().for_each(|v| *v = v.map(|c| c * k));
+    p.0
+}
+
 /// `s` split into runs of one face each: (face, glyphs with their characters).
 pub fn runs(s: &str, bold: bool) -> Vec<(usize, Vec<(u16, char)>)> {
     let mut out: Vec<(usize, Vec<(u16, char)>)> = Vec::new();

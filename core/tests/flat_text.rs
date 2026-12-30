@@ -147,6 +147,12 @@ fn a_picture_shows_it_at_its_size_and_angle() {
     assert!(big > 3 * small);
     let (_, w, h) = shot(0.5, 90.0);
     assert!(h > 2 * w, "turned a quarter: {w}x{h}");
+    // letters past plain English are drawn too
+    let mut e = Engine::new();
+    run(&mut e, json!({"cmd": "rect", "from": [-3, -3, 0], "to": [3, 3, 0]}));
+    let bare = ink(&mut e, dir.path()).0;
+    run(&mut e, json!({"cmd": "text", "at": [0, 0, 0], "text": "\u{b2}\u{416}\u{e9}", "height": 0.5}));
+    assert!(ink(&mut e, dir.path()).0 > bare + 50);
 }
 
 #[test]
