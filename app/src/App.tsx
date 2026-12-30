@@ -160,6 +160,7 @@ import { DEFAULT_TPAINT, paintMaterialOf, type TPaintSettings } from "./texturep
 import { exportTexture, TexturePaintPanel } from "./texturepaintpanel";
 import { editInPhotoCraft, photocraftHere } from "./photocraft";
 import { openInRenderCraft, updateRenderCraft, type View } from "./rendercraft";
+import { RenderCraftPictures } from "./rcpictures";
 import { paintInTextureCraft, textureCraftFound } from "./texturecraft";
 import { targetIds } from "./projection";
 import { fixCommand, fixSummary, type FixReply } from "./fixmodel";
@@ -357,6 +358,8 @@ function ModelingApp() {
   const [showLiveLink, setShowLiveLink] = useState(false);
   const [showGroup, setShowGroup] = useState(false);
   const renderCraftView = useRef<View | null>(null);
+  const renderCraftFile = useRef<string | null>(null);
+  const [showRcPictures, setShowRcPictures] = useState(false);
   const [linkStatus, setLinkStatus] = useState<LinkStatus>(LiveLink.idle());
   const liveLink = useMemo(
     () =>
@@ -364,7 +367,7 @@ function ModelingApp() {
         write: async (cfg: LinkConfig) => {
           if (cfg.format === "rendercraft") {
             // (the same first view each time: the camera set up in RenderCraft isn't pulled about)
-            if (await updateRenderCraft({ view: renderCraftView.current, t: trRef.current })) return null;
+            if (await updateRenderCraft({ view: renderCraftView.current, file: renderCraftFile.current, t: trRef.current })) return null;
             liveLinkRef.current?.stop();
             say(trRef.current("livelink.rcClosed"));
             return null;
@@ -490,6 +493,7 @@ function ModelingApp() {
     } catch {}
   };
   const [currentFile, setCurrentFileState] = useState<string | null>(rememberedFile());
+  renderCraftFile.current = currentFile;
   // the file ⌘S and the autosave write to, with the stamp of its version on disk: saving never writes over a newer one
   // another program put there (filestamp.ts). Not in the browser's /try page, where a save is a download.
   const [docFile] = useState(() => {
@@ -1020,7 +1024,7 @@ function ModelingApp() {
   const askRenderCraft = () => {
     const cam = api.current?.camera();
     renderCraftView.current = cam ? { eye: [...cam.eye], target: [...cam.target], fov: cam.fov } : null;
-    return openInRenderCraft({ view: renderCraftView.current, say, confirm: askYesNo, t: tr });
+    return openInRenderCraft({ view: renderCraftView.current, file: currentFile, say, confirm: askYesNo, t: tr });
   };
   const startLink = async (cfg: LinkConfig) => {
     // its window opens first (RenderCraft is offered when it isn't here); nothing is linked if it doesn't
@@ -1651,7 +1655,7 @@ function ModelingApp() {
       { id: "file.import", label: tr("palette.import"), hint: hn("menu.file", "palette.d.import"), run: file.import },
       ...(["glb", "gltf", "fbx", "obj", "stl", "3mf", "skp", "dae", "kmz", "3ds", "usdz", "dxf", "dwg", "pdf", "ifc"] as const).map((k) => ({ label: tr("palette.exportFmt").replace("{fmt}", () => String(k.toUpperCase())), hint: tr("menu.file"), run: () => file.export(k) })),
       { id: "file.render", label: tr("menu.render"), hint: tr("palette.d.render"), run: () => requestRender("photo") },
-      ...(photocraftHere ? [{ id: "file.rendercraft", label: tr("menu.renderCraft"), hint: tr("palette.d.renderCraft"), run: askRenderCraft }] : []),
+      ...(photocraftHere ? [{ id: "file.rendercraft", label: tr("menu.renderCraft"), hint: tr("palette.d.renderCraft"), run: askRenderCraft }, { label: tr("menu.rcPictures"), hint: tr("menu.file"), run: () => setShowRcPictures(true) }] : []),
       { id: "file.timeline", label: tr("menu.timeline"), hint: tr("palette.d.timeline"), run: () => setShowTimeline(true) },
       { label: tr("menu.sheets"), hint: tr("menu.file"), run: () => setShowSheets(true) },
       { label: tr("menu.layout"), hint: tr("palette.d.layout"), run: openLayout },
@@ -1935,6 +1939,7 @@ function ModelingApp() {
       render: () => requestRender("photo"),
       renderBlender: () => requestRender("blender"),
       renderCraft: askRenderCraft,
+      rcPictures: () => setShowRcPictures(true),
       sheets: () => setShowSheets(true),
       layout: openLayout,
       timeline: () => setShowTimeline(true),
@@ -3101,6 +3106,7 @@ function ModelingApp() {
             onClose={() => setShowLiveLink(false)}
           />
         )}
+        {showRcPictures && <RenderCraftPictures file={currentFile} reveal={(path) => void run({ cmd: "reveal", path })} onClose={() => setShowRcPictures(false)} />}
         {showGroup && <GroupDialog onEnter={joinRoom} onClose={() => setShowGroup(false)} />}
         {room && <GroupBar room={room} onLeave={leaveRoom} onSaveAs={saveAsNow} />}
         {showText3d && scene && <Text3dDialog scene={scene} run={run} camera={() => api.current!.camera()} onClose={() => setShowText3d(false)} onToast={say} />}

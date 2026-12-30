@@ -151,7 +151,7 @@ export interface MenuCtx {
     tangent: (i: "auto" | "linear" | "stepped" | "flat") => void;
   };
   // dialogs and links
-  open: Record<"graphEditor" | "dopeSheet" | "displaySettings" | "restore" | "render" | "renderBlender" | "renderCraft" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "liveLink" | "groupBuild" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "textureCraft" | "fixModel" | "checkModel" | "printCheck" | "loft" | "deform" | "cutPlan" | "roundCorner" | "simplify" | "dado" | "rabbet" | "tenon" | "makeFaces" | "railing" | "profileSweep" | "flatten" | "thicken" | "plugins" | "pluginLibrary" | "warehouse" | "shareModel" | "themes" | "settings" | "keys" | "keyEditor" | "spaceMouse" | "mouseSettings" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
+  open: Record<"graphEditor" | "dopeSheet" | "displaySettings" | "restore" | "render" | "renderBlender" | "renderCraft" | "rcPictures" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "liveLink" | "groupBuild" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "textureCraft" | "fixModel" | "checkModel" | "printCheck" | "loft" | "deform" | "cutPlan" | "roundCorner" | "simplify" | "dado" | "rabbet" | "tenon" | "makeFaces" | "railing" | "profileSweep" | "flatten" | "thicken" | "plugins" | "pluginLibrary" | "warehouse" | "shareModel" | "themes" | "settings" | "keys" | "keyEditor" | "spaceMouse" | "mouseSettings" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
   checkForUpdates: () => void;
   openLink: (which: "issues") => void;
 }
@@ -189,6 +189,8 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   out["file.renderblender"].hidden = !c.blender;
   add("file.rendercraft", c.open.renderCraft, model);
   out["file.rendercraft"].hidden = !c.renderCraft;
+  add("file.rcpictures", c.open.rcPictures);
+  out["file.rcpictures"].hidden = !c.renderCraft;
   add("file.blueprint", c.file.blueprint);
   add("file.layout", c.open.layout);
   add("file.sheets", c.open.sheets);

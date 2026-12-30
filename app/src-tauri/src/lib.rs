@@ -385,11 +385,12 @@ fn photocraft_poll(state: tauri::State<App>, material: String, since: u64) -> Re
 }
 
 /// Show the model in RenderCraft (src/rendercraft.rs): a copy of it as it is now, seen from `view` ({name, eye, target,
-/// fov}) first. "opened", or "updated" when its window was open already. Errors with `rendercraft-missing` when it isn't
+/// fov}) first; `file` is the person's file it is of, for the list of pictures. "opened", or "updated" when its window was
+/// open already. Errors with `rendercraft-missing` when it isn't
 /// here and `rendercraft-old` when it can't follow a model.
 #[cfg(desktop)]
 #[tauri::command(async)]
-fn rendercraft_open(app: tauri::AppHandle, state: tauri::State<App>, open: tauri::State<rendercraft::Open>, view: Option<sketchcraft::model::View>) -> Result<&'static str, String> {
+fn rendercraft_open(app: tauri::AppHandle, state: tauri::State<App>, open: tauri::State<rendercraft::Open>, view: Option<sketchcraft::model::View>, file: Option<String>) -> Result<&'static str, String> {
     let found = rendercraft::find().ok_or(rendercraft::MISSING)?;
     let data = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
     let (bytes, copy) = {
@@ -403,6 +404,7 @@ fn rendercraft_open(app: tauri::AppHandle, state: tauri::State<App>, open: tauri
         live.engine.model.views = views;
         (bytes.map_err(|e| e.to_string())?, copy)
     };
+    rendercraft::say_model(&copy, file.as_deref())?;
     rendercraft::write_copy(&copy, &bytes)?;
     Ok(match open.show(&found, &copy)? {
         rendercraft::Did::Opened => "opened",
@@ -414,7 +416,7 @@ fn rendercraft_open(app: tauri::AppHandle, state: tauri::State<App>, open: tauri
 /// (closed, or another model is open now): this never starts a program.
 #[cfg(desktop)]
 #[tauri::command(async)]
-fn rendercraft_update(app: tauri::AppHandle, state: tauri::State<App>, open: tauri::State<rendercraft::Open>, view: Option<sketchcraft::model::View>) -> Result<bool, String> {
+fn rendercraft_update(app: tauri::AppHandle, state: tauri::State<App>, open: tauri::State<rendercraft::Open>, view: Option<sketchcraft::model::View>, file: Option<String>) -> Result<bool, String> {
     let data = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
     // (a copy of the model is taken and the engine let go: a big one is written while the person works on)
     let (mut model, copy) = {
@@ -427,8 +429,27 @@ fn rendercraft_update(app: tauri::AppHandle, state: tauri::State<App>, open: tau
     };
     model.views.splice(0..0, view);
     let bytes = sketchcraft::format::to_vec(model.without_holes().as_ref().unwrap_or(&model)).map_err(|e| e.to_string())?;
+    rendercraft::say_model(&copy, file.as_deref())?;
     rendercraft::write_copy(&copy, &bytes)?;
     Ok(true)
+}
+
+/// File > Pictures from RenderCraft: what was made there of the model `file` (rendercraft#117), the newest first.
+#[cfg(desktop)]
+#[tauri::command(async)]
+fn rendercraft_pictures(app: tauri::AppHandle, state: tauri::State<App>, file: String) -> Result<Vec<rendercraft::Shown>, String> {
+    let data = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    let copy = rendercraft::copy_path(&data, &engine(&state).doc);
+    Ok(rendercraft::pictures(&copy, &file))
+}
+
+/// One of them, small, as a data: URL.
+#[cfg(desktop)]
+#[tauri::command(async)]
+fn rendercraft_small(app: tauri::AppHandle, state: tauri::State<App>, path: String) -> Result<String, String> {
+    let data = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    let copy = rendercraft::copy_path(&data, &engine(&state).doc);
+    rendercraft::small(&copy, &path)
 }
 
 /// Download RenderCraft's latest release, check it and put it in place. The page asks the person first.
@@ -727,7 +748,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![exec, take_open_file, handoff_close, scene, scene_bin, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, #[cfg(desktop)] recents::recent_files, #[cfg(desktop)] rendercraft_open, #[cfg(desktop)] rendercraft_update, #[cfg(desktop)] rendercraft_install, #[cfg(desktop)] community_status, #[cfg(desktop)] community_signin, #[cfg(desktop)] community_signin_check, #[cfg(desktop)] community_signout, #[cfg(desktop)] community_open, #[cfg(desktop)] community_submit, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status, #[cfg(desktop)] agent_list, #[cfg(desktop)] agent_ask, #[cfg(desktop)] agent_stop, #[cfg(desktop)] agent_undo, #[cfg(mobile)] export_uri::export_stage, #[cfg(mobile)] export_uri::export_discard, #[cfg(mobile)] export_uri::export_deliver])
+        .invoke_handler(tauri::generate_handler![exec, take_open_file, handoff_close, scene, scene_bin, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, #[cfg(desktop)] recents::recent_files, #[cfg(desktop)] rendercraft_open, #[cfg(desktop)] rendercraft_update, #[cfg(desktop)] rendercraft_install, #[cfg(desktop)] rendercraft_pictures, #[cfg(desktop)] rendercraft_small, #[cfg(desktop)] community_status, #[cfg(desktop)] community_signin, #[cfg(desktop)] community_signin_check, #[cfg(desktop)] community_signout, #[cfg(desktop)] community_open, #[cfg(desktop)] community_submit, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status, #[cfg(desktop)] agent_list, #[cfg(desktop)] agent_ask, #[cfg(desktop)] agent_stop, #[cfg(desktop)] agent_undo, #[cfg(mobile)] export_uri::export_stage, #[cfg(mobile)] export_uri::export_discard, #[cfg(mobile)] export_uri::export_deliver])
         .build(tauri::generate_context!())
         .expect("error while building SketchCraft")
         .run(|app, event| {

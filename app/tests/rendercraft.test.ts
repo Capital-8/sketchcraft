@@ -15,13 +15,13 @@ function setup(answers: Record<string, (string | Error)[]>, yes = true) {
     if (a instanceof Error) throw a.message;
     return a as T;
   };
-  return { calls, said, confirm, io: { view, say: (t: string, bad?: boolean) => void said.push([t, bad]), confirm, t: (id: string) => (id === "rc.failed" ? "failed: {why}" : id), invoke } };
+  return { calls, said, confirm, io: { view, file: "/me/House.sketchcraft", say: (t: string, bad?: boolean) => void said.push([t, bad]), confirm, t: (id: string) => (id === "rc.failed" ? "failed: {why}" : id), invoke } };
 }
 
 it("opens the model from the current view, with no questions", async () => {
   const s = setup({ rendercraft_open: ["opened"] });
   await openInRenderCraft(s.io);
-  expect(s.calls).toEqual([["rendercraft_open", { view: { name: "rc.view", ...view } }]]);
+  expect(s.calls).toEqual([["rendercraft_open", { view: { name: "rc.view", ...view }, file: "/me/House.sketchcraft" }]]);
   expect(s.confirm).not.toHaveBeenCalled();
   expect(s.said).toEqual([["rc.opened", undefined]]);
 });
@@ -73,6 +73,6 @@ it("sends a change without opening, asking or saying anything", async () => {
   const s = setup({ rendercraft_update: [true, false] as never });
   expect(await updateRenderCraft(s.io)).toBe(true);
   expect(await updateRenderCraft(s.io)).toBe(false);
-  expect(s.calls).toEqual(Array(2).fill(["rendercraft_update", { view: { name: "rc.view", ...view } }]));
+  expect(s.calls).toEqual(Array(2).fill(["rendercraft_update", { view: { name: "rc.view", ...view }, file: "/me/House.sketchcraft" }]));
   expect([s.confirm.mock.calls, s.said]).toEqual([[], []]);
 });
