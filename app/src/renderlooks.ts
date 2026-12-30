@@ -56,6 +56,12 @@ export function farCamera<C extends { eye: [number, number, number]; target: [nu
   return { ...c, eye: c.eye.map((e, i) => c.target[i] + (e - c.target[i]) * k) as [number, number, number], fov: NARROW };
 }
 
+/** The engine can finish a pass after Stop. Count only passes the dialog accepted,
+ * and never more than the engine has if a change of view started it over. */
+export function displayedSamples(previous: number, pass: number, spp: number) {
+  return Math.min(previous + pass, spp);
+}
+
 export const renderClock = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 

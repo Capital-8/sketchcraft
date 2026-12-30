@@ -12,7 +12,7 @@ import { usePicture } from "./modelpreview";
 import { SkyEditor } from "./skyeditor";
 import { SheetClose, SheetHead, useEscapeToClose } from "./sheet";
 import { useLocale } from "./locale";
-import { blenderLook, lookOf, LOOKS, RENDER_DEFAULTS, renderClock, type RenderSettings, type SceneRender } from "./renderlooks";
+import { blenderLook, displayedSamples, lookOf, LOOKS, RENDER_DEFAULTS, renderClock, type RenderSettings, type SceneRender } from "./renderlooks";
 
 /** Give the click a paint before starting work, even when the first pass takes seconds.
  * Background windows can stop getting animation frames, so don't depend on them. */
@@ -409,14 +409,12 @@ export function RenderDialog({ initial, remember, saveScene, section, camera, lo
     };
     const sun = sunMode === "real" ? { date, time: clock, ...offsetFor(real?.lon) } : sunMode === "manual" ? { sun_azimuth: az, sun_altitude: alt } : { sun_altitude: alt };
     // the goal: this quality's samples (on top of what's there, for "more")
-    const goal = (more && progress ? progress.done : 0) + preset.samples;
+    let made = more && progress ? progress.done : 0;
+    const goal = made + preset.samples;
     let per = 1;
-    let base = -1;
     const controller = new AbortController();
     still.current = controller;
     let engineSecs = 0;
-    /** samples of this go so far */
-    let made = more && progress ? progress.done : 0;
     while (!stopRef.current) {
       const r = await renderPass({ cmd: "photoreal", width: w, height: h, samples: per, progressive: true, last_pass: made + per >= goal, camera: cam.current, ...cutArg, ...sun, ...look }, controller.signal);
       if (!r || controller.signal.aborted) break;
@@ -424,10 +422,7 @@ export function RenderDialog({ initial, remember, saveScene, section, camera, lo
         onToast(r.error ?? t("render.failed"), true);
         break;
       }
-      const spp = r.spp as number;
-      // a fresh start or carrying on from an earlier render of the same view
-      if (base < 0) base = more ? 0 : spp - per;
-      const done = spp - base;
+      const done = displayedSamples(made, per, r.spp as number);
       made = done;
       setShown({ quality: q, w, h });
       setImg(r.data as string);
