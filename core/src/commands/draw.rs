@@ -142,11 +142,24 @@ impl Engine {
                 // ends a hair off an existing vertex land on it (but never so that a segment collapses to nothing)
                 // (only the two ends: a loop closes at its ends, and each look-up scans the group's vertices)
                 let last = pts.len() - 1;
+                let picked = pts.clone();
                 for i in [0, last] {
-                    let q = m.heal_point(pts[i]);
+                    let q = m.heal_end(pts[i]);
                     let collapses = [i.wrapping_sub(1), i + 1].iter().any(|&j| pts.get(j).is_some_and(|o| o.distance(q) < crate::model::WELD));
                     if !collapses {
                         pts[i] = q;
+                    }
+                }
+                // a free end was picked by what the view showed: lined up with a corner, it lines up with where that
+                // corner really is; and it goes along with the other end when that one moved by the view's rounding,
+                // so a line keeps its direction
+                if let [p, q] = pts[..] {
+                    let along = |d: DVec3| if d.length() < crate::model::VIEW_ROUNDING { d } else { DVec3::ZERO };
+                    let (dp, dq) = (along(p - picked[0]), along(q - picked[1]));
+                    let put = |end: DVec3, was: DVec3, d: DVec3| if end == was && m.is_free(end) { m.lined_up(end, d) } else { end };
+                    let (a, b) = (put(p, picked[0], dq), put(q, picked[1], dp));
+                    if a.distance(b) >= crate::model::WELD {
+                        (pts[0], pts[1]) = (a, b);
                     }
                 }
                 let r = m.draw_pieces(&pts, untrusted)?;
