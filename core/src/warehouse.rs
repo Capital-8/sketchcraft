@@ -2,7 +2,7 @@
 //! Warehouse window browses and inserts from.
 //!
 //! The site publishes `warehouse/index.json` (built by `warehouse/build.mjs`): for every model variant its size in metres,
-//! its `.sketchcraft` and its picture, each with a byte count and SHA-256. The app reads it (keeping the last copy, so the
+//! its `.sketchcraft` and its picture, each with a byte count and SHA-256. The app reads it if the project signed it (keeping the last copy, so the
 //! window still opens offline), and fetches a model only when the person inserts it: the download must match the index's
 //! size and SHA-256, is kept under the Warehouse folder beside the live document, and is then inserted like any library
 //! file (`insert_file`). Nothing from the warehouse is ever run: a model is data. Downloads come only from the site's own
@@ -94,8 +94,10 @@ fn get(source: Source, path: &str, max: usize) -> Result<Vec<u8>> {
     let bytes = match (local_site(), source) {
         (Some(dir), Source::Site) => read_capped(&dir.join(path), max).with_context(|| format!("the warehouse has no {}", short(path)))?,
         (Some(dir), Source::Community) => read_capped(&dir.join("community-feed").join(path), max).with_context(|| format!("the community feed has no {}", short(path)))?,
-        (None, Source::Site) => crate::plugnet::download_official("warehouse", &format!("{BASE}{path}"))?,
-        (None, Source::Community) => crate::plugnet::download_official("warehouse", &format!("{COMMUNITY_BASE}{path}"))?,
+        // the index says what every other file must be, so it is the one that must be signed (#816)
+        (None, Source::Site) if path == INDEX => crate::plugnet::download_signed("warehouse", &format!("{BASE}{path}"))?,
+        (None, Source::Site) => crate::plugnet::download("warehouse", &format!("{BASE}{path}"))?,
+        (None, Source::Community) => crate::plugnet::download("warehouse", &format!("{COMMUNITY_BASE}{path}"))?,
     };
     if bytes.len() > max {
         bail!("{} is bigger than the warehouse allows", short(path));

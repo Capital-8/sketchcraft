@@ -375,26 +375,23 @@ pub(crate) fn download(plugin: &str, url: &str) -> Result<Vec<u8>> {
     download_in_process(&agent_of(plugin), url, TOTAL_SECS)
 }
 
-// ---- Signed official downloads (#816) ----
+// ---- Signed indexes (#816) ----
 //
-// The plugin library and the Warehouse are served from the project's own site, and every file the app takes from there
-// is already checked against a size and a SHA-256 in the index. That trusts the index, which trusts the site: a site or
-// CDN compromise could serve a different index, and a different plugin or model with it. So every official download also
-// carries a minisign signature at `<url>.minisig`, made with the project's key (the same one the app updater trusts), and
-// the app refuses a file the project did not sign. The browser build does no downloads, so none of this is built for it.
+// The plugin library and the Warehouse are served from the project's own site. Every zip, model and thumbnail the app
+// takes from there is checked against the size and SHA-256 its index lists. That trusts the index, so the index itself
+// must be signed: a minisign signature at `<url>.minisig`, made with the project's key (the same one the app updater
+// trusts) on the maintainer's Mac, never by the site. Someone who gets into the site can't pass off another plugin or
+// model. The browser build does no downloads, so none of this is built for it.
+//
+// Not signed: a plugin's pictures in Browse (only ever shown), and the community feed, which a GitHub job rebuilds each
+// time a shared model is merged. The key isn't kept there; the feed holds models, which are data and never run.
 
 /// The project's minisign public key, compiled in: the raw key line of app/src-tauri/tauri.conf.json's updater `pubkey`.
 #[cfg(not(target_family = "wasm"))]
 const PROJECT_KEY: &str = "RWQccND4PJ6jf6OMImxcpF9608i163I/ylAjum+4yPAkiF6IfiIhl2nR";
 
-/// While the site is being rolled over to serving signatures, a download with no `.minisig` is allowed (a signature that
-/// IS there must still verify, and the size and SHA-256 checks still run). Flip to `true` once every official file is
-/// signed, to refuse an unsigned one outright.
-#[cfg(not(target_family = "wasm"))]
-const REQUIRE_SIGNATURE: bool = false;
-
 /// Check that `signature` (a minisign `.minisig`) signs `body` with `key`. The signature covers the bytes only; a file
-/// served under the wrong name is caught by the SHA-256 the signed index lists for it, so the trusted comment is not read.
+/// served under the wrong name isn't an index of that kind, so the trusted comment is not read.
 #[cfg(not(target_family = "wasm"))]
 fn verify_signature(key: &str, body: &[u8], signature: &str) -> Result<()> {
     use minisign_verify::{PublicKey, Signature};
@@ -403,21 +400,33 @@ fn verify_signature(key: &str, body: &[u8], signature: &str) -> Result<()> {
     key.verify(body, &sig, false).map_err(|_| anyhow::anyhow!("that download isn't signed by the project, so it wasn't used"))
 }
 
-/// Download an official file (the plugin library or the Warehouse) and check the project signed it. The signature is a
-/// `<url>.minisig` beside the file; a missing one is allowed only while `REQUIRE_SIGNATURE` is false.
+/// Download an index of the project's and check the project signed it (`<url>.minisig`): one with no signature, or one
+/// that doesn't match, is refused.
 #[cfg(not(target_family = "wasm"))]
-pub(crate) fn download_official(scope: &str, url: &str) -> Result<Vec<u8>> {
-    let bytes = download(scope, url)?;
-    match download(scope, &format!("{url}.minisig")) {
-        Ok(sig) => verify_signature(PROJECT_KEY, &bytes, &String::from_utf8_lossy(&sig))?,
-        Err(e) if REQUIRE_SIGNATURE => return Err(e.context("that download has no signature to check it by, so it wasn't used")),
-        Err(_) => {} // soft rollout: the site may not serve signatures yet; the caller still checks size and SHA-256
+pub(crate) fn download_signed(scope: &str, url: &str) -> Result<Vec<u8>> {
+    signed_with(PROJECT_KEY, url, |u| download(scope, u))
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn signed_with(key: &str, url: &str, get: impl Fn(&str) -> Result<Vec<u8>>) -> Result<Vec<u8>> {
+    use anyhow::Context as _;
+    let both = || -> Result<(Vec<u8>, Vec<u8>)> {
+        let bytes = get(url)?;
+        let sig = get(&format!("{url}.minisig")).context("that download's signature couldn't be fetched, so it wasn't used")?;
+        Ok((bytes, sig))
+    };
+    let good = |(bytes, sig): &(Vec<u8>, Vec<u8>)| verify_signature(key, bytes, &String::from_utf8_lossy(sig));
+    let mut got = both()?;
+    if good(&got).is_err() {
+        // the site may have published a new index between the two downloads: look once more before refusing
+        got = both()?;
+        good(&got)?;
     }
-    Ok(bytes)
+    Ok(got.0)
 }
 
 #[cfg(target_family = "wasm")]
-pub(crate) fn download_official(_scope: &str, _url: &str) -> Result<Vec<u8>> {
+pub(crate) fn download_signed(_scope: &str, _url: &str) -> Result<Vec<u8>> {
     bail!("downloads need the desktop app, not the browser")
 }
 
@@ -436,6 +445,27 @@ mod tests {
         assert!(verify_signature(PROJECT_KEY, body, sig).is_err(), "another key does not verify it");
         assert!(verify_signature(key, body, "not a signature").is_err(), "a signature we can't read is refused");
         assert!(verify_signature("not a key", body, sig).is_err(), "a key we can't read is refused");
+    }
+
+    #[test]
+    fn an_index_needs_its_signature() {
+        let key = include_str!("testdata/key.pub").trim().lines().last().unwrap();
+        let sig = include_bytes!("testdata/ours.minisig").to_vec();
+        let site = |index: &'static [u8], sig: Option<Vec<u8>>| move |u: &str| match u.strip_suffix(".minisig") {
+            None => Ok(index.to_vec()),
+            Some(_) => sig.clone().ok_or_else(|| anyhow::anyhow!("404")),
+        };
+        let u = "https://trysketchcraft.com/plugins/index.json";
+        assert_eq!(signed_with(key, u, site(b"the new version", Some(sig.clone()))).unwrap(), b"the new version");
+        assert!(signed_with(key, u, site(b"the new version", None)).is_err(), "no signature, not used");
+        assert!(signed_with(key, u, site(b"another index", Some(sig.clone()))).is_err(), "changed, not used");
+        // the index changed between the two downloads: the second look has both
+        let looks = std::cell::Cell::new(0);
+        let publishing = |u: &str| {
+            looks.set(looks.get() + 1);
+            Ok(if u.ends_with(".minisig") { sig.clone() } else if looks.get() == 1 { b"the old one".to_vec() } else { b"the new version".to_vec() })
+        };
+        assert_eq!(signed_with(key, u, publishing).unwrap(), b"the new version");
     }
 
     #[test]
