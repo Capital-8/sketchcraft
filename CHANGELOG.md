@@ -17,6 +17,8 @@ What changed in each SketchCraft release, newest first. The format follows
 - **CAD layers look the way they were drawn.** Layers from DXF and DWG files keep their color, line weight and dashes as tags, and
   layers that were off or frozen come in hidden instead of on top of the plan. Door numbers and room names written in blocks
   come along, and binary DXF files open too. (Refs #851)
+- **CAD blocks become components.** A door or a chair placed 40 times in a DXF or DWG file is now one component placed 40 times:
+  edit one and they all change. Walls, whole floor plans and blocks drawn on several layers still come in as loose lines. (Refs #851)
 
 ### Security
 - **The plugin library and the Warehouse must be signed.** SketchCraft now refuses their lists unless they carry the project's

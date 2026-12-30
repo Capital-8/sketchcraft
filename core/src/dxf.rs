@@ -2,7 +2,7 @@
 //! converter). Reads lines, polylines (with arc bulges), circles, arcs, 3D
 //! faces, polyface meshes and block references, in their layers and units.
 //! Each layer becomes a group tagged with the layer's name, with the layer's color, line weight and line type; a layer
-//! that is off or frozen comes in hidden. Text and binary DXF are both read. Closed outlines
+//! that is off or frozen comes in hidden. A block drawn on one layer becomes a component (see `part_layer`). Text and binary DXF are both read. Closed outlines
 //! become faces, ready to push/pull, the way SketchUp imports CAD.
 
 use std::collections::HashMap;
@@ -31,6 +31,9 @@ pub struct DxfResult {
     pub hidden_layers: usize,
     /// labels and dimensions left out because their layer is off or frozen
     pub hidden_labels: usize,
+    /// blocks that came in as components, and how many times those are placed
+    pub components: usize,
+    pub placements: usize,
 }
 
 /// A layer as the drawing's layer table has it.
@@ -731,8 +734,139 @@ fn spent(n: usize, shapes_so_far: usize) -> bool {
     OVER.with(|o| o.get())
 }
 
-/// The shapes one entity draws (in its own coordinates; INSERTs are expanded).
-fn shapes(e: &Ent, blocks: &HashMap<String, (DVec3, Vec<Ent>)>, t: DMat4, layer: &str, depth: usize, out: &mut Vec<(String, Shape)>, skipped: &mut usize) {
+/// The drawing's blocks.
+#[derive(Default)]
+struct Blocks {
+    /// name → (base point, entities)
+    named: HashMap<String, (DVec3, Vec<Ent>)>,
+    /// the ones the file places more than once
+    repeated: std::collections::HashSet<String>,
+}
+
+/// One block reference that can be a component: the shapes it drew (`range` of the drawing's), and where it sits.
+struct Place {
+    block: String,
+    layer: String,
+    range: std::ops::Range<usize>,
+    /// from the block's own units, with its base point at the origin, to the model
+    xf: DMat4,
+}
+
+/// Blocks wider than this (meters) stay loose shapes in their layers: a floor plan or a sheet's border, not a part ...
+const MAX_PART: f64 = 10.0;
+/// ... and so do ones placed only once that are wider than this: a small building pasted in as one block.
+const MAX_LONE_PART: f64 = 4.0;
+
+/// The layer of a block reference whose shapes can become a component's, None when it has to stay loose:
+/// - a wall layer's shapes are what Raise walls builds from
+/// - a hatch is cut and matched against the faces of the whole drawing, and so is a flat face
+/// - shapes on several layers: a layer can't be turned off inside a component
+fn part_layer(drawn: &[(String, Shape)], repeated: bool) -> Option<String> {
+    let mut layer: Option<&String> = None;
+    let (mut lo, mut hi, mut solid) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN), false);
+    for (l, s) in drawn {
+        let pts = match s {
+            Shape::Path(p) | Shape::Loop(p) => p,
+            Shape::Face(p) => {
+                solid = true;
+                p
+            }
+            Shape::Hatch(_) => return None,
+            // labels and dimensions go to the drawing itself either way
+            Shape::Text(..) | Shape::Dim(..) | Shape::Measure { .. } => continue,
+        };
+        if *layer.get_or_insert(l) != l {
+            return None;
+        }
+        for q in pts {
+            lo = lo.min(*q);
+            hi = hi.max(*q);
+        }
+    }
+    let size = hi - lo;
+    let fits = size.is_finite() && size.max_element() <= if repeated { MAX_PART } else { MAX_LONE_PART };
+    layer.filter(|l| fits && !wallish(l) && !(solid && size.z < 1e-6)).cloned()
+}
+
+/// The components made from blocks: a block's lines once, placed many times.
+#[derive(Default)]
+struct Parts {
+    /// block name → its definitions, each with the scale it was drawn at
+    made: HashMap<String, Vec<(f64, Id)>>,
+}
+
+impl Parts {
+    /// Place one block reference in `group`. Returns the faces and edges it shows.
+    fn place(&mut self, m: &mut Model, blocks: &Blocks, p: &Place, group: Id) -> (usize, usize) {
+        let k = longest(&p.xf);
+        let made = self.made.entry(p.block.clone()).or_default();
+        // curves are drawn as fine as their size needs, so a copy at a very different scale gets a definition of its own
+        let (k, def) = match made.iter().find(|(have, _)| (0.25..=4.0).contains(&(k / have))) {
+            Some(d) => *d,
+            None => {
+                let id = m.new_id();
+                let name = match p.block.trim_start_matches('*').trim() {
+                    "" => "Block".to_string(),
+                    n => n.to_string(),
+                };
+                m.definitions.insert(id, crate::model::Definition { name, model: std::sync::Arc::new(part(blocks, &p.block, k)), ..Default::default() });
+                made.push((k, id));
+                (k, id)
+            }
+        };
+        let (name, faces, edges) = {
+            let d = &m.definitions[&def];
+            (d.name.clone(), d.model.faces.len(), d.model.edges.len())
+        };
+        let id = m.new_id();
+        let transform = p.xf * DMat4::from_scale(DVec3::splat(1.0 / k));
+        m.instances.insert(id, crate::model::Instance { parent: Some(group), def, name, transform, tag: m.groups[&group].tag.clone(), hidden: false, attrs: Default::default() });
+        (faces, edges)
+    }
+}
+
+/// How much a transform stretches along its longest axis.
+fn longest(t: &DMat4) -> f64 {
+    t.x_axis.truncate().length().max(t.y_axis.truncate().length()).max(t.z_axis.truncate().length())
+}
+
+/// A block as a component's model, `k` times its own units, its base point at the origin. Outlines stay lines (as
+/// CAD draws them): filled, a chair would fight the floor it lies flat on. 3D faces are faces.
+fn part(blocks: &Blocks, block: &str, k: f64) -> Model {
+    let mut def = Model::default();
+    let Some((base, ents)) = blocks.named.get(block) else { return def };
+    let (mut drawn, mut nested, mut skipped) = (vec![], vec![], 0);
+    let t = DMat4::from_scale(DVec3::splat(k)) * DMat4::from_translation(-*base);
+    for e in ents {
+        crate::deadline::poll();
+        shapes(e, blocks, t, "0", 1, &mut drawn, &mut nested, &mut skipped);
+    }
+    let g = def.begin_group(String::new());
+    let mut b = Bulk::new(g);
+    for (_, s) in drawn {
+        match s {
+            Shape::Face(p) => b.face(&mut def, &p),
+            Shape::Loop(mut p) => {
+                p.extend(p.first().copied());
+                b.path(&mut def, &p);
+            }
+            Shape::Path(p) => b.path(&mut def, &p),
+            _ => {}
+        }
+    }
+    // straight in the component, not in a group inside it
+    def.vertices.values_mut().for_each(|v| v.group = None);
+    def.edges.values_mut().for_each(|e| e.group = None);
+    def.faces.values_mut().for_each(|f| f.group = None);
+    def.groups.remove(&g);
+    def.active_group = None;
+    def
+}
+
+/// The shapes one entity draws (in its own coordinates; INSERTs are expanded, and the ones that can be components
+/// noted in `places`).
+#[allow(clippy::too_many_arguments)]
+fn shapes(e: &Ent, blocks: &Blocks, t: DMat4, layer: &str, depth: usize, out: &mut Vec<(String, Shape)>, places: &mut Vec<Place>, skipped: &mut usize) {
     if depth > 0 {
         EXPANDED.with(|e| e.set(true));
     }
@@ -747,7 +881,7 @@ fn shapes(e: &Ent, blocks: &HashMap<String, (DVec3, Vec<Ent>)>, t: DMat4, layer:
     let xf = |pts: Vec<DVec3>, o: DMat4| -> Vec<DVec3> { pts.into_iter().map(|p| t.transform_point3(o.transform_point3(p))).collect() };
     let o = ocs(DVec3::new(e.f(210).unwrap_or(0.0), e.f(220).unwrap_or(0.0), e.f(230).unwrap_or(1.0)));
     // the curve tolerance in this entity's own units (blocks may be scaled)
-    let k = t.x_axis.truncate().length().max(t.y_axis.truncate().length()).max(t.z_axis.truncate().length());
+    let k = longest(&t);
     let tol = if k > 1e-12 { CURVE_TOLERANCE / k } else { 0.0 };
     match e.kind.as_str() {
         "LINE" => out.push((lay, Shape::Path(xf(vec![e.p(10), e.p(11)], DMat4::IDENTITY)))),
@@ -814,7 +948,7 @@ fn shapes(e: &Ent, blocks: &HashMap<String, (DVec3, Vec<Ent>)>, t: DMat4, layer:
         }
         "INSERT" => {
             let name = e.s(2).unwrap_or("").to_string();
-            let Some((base, ents)) = blocks.get(&name) else {
+            let Some((base, ents)) = blocks.named.get(&name) else {
                 *skipped += 1;
                 return;
             };
@@ -830,12 +964,23 @@ fn shapes(e: &Ent, blocks: &HashMap<String, (DVec3, Vec<Ent>)>, t: DMat4, layer:
             let (dx, dy) = (e.f(44).unwrap_or(0.0), e.f(45).unwrap_or(0.0));
             for r in 0..rows.min(100) {
                 for c in 0..cols.min(100) {
-                    let place = o * DMat4::from_translation(at) * DMat4::from_rotation_z(rot) * DMat4::from_translation(DVec3::new(c as f64 * dx, r as f64 * dy, 0.0)) * DMat4::from_scale(s) * DMat4::from_translation(-*base);
+                    let place = o * DMat4::from_translation(at) * DMat4::from_rotation_z(rot) * DMat4::from_translation(DVec3::new(c as f64 * dx, r as f64 * dy, 0.0)) * DMat4::from_scale(s);
                     if spent(ents.len() + 1, out.len()) {
                         return;
                     }
+                    let xf = t * place;
+                    let (start, inner) = (out.len(), places.len());
                     for be in ents {
-                        shapes(be, blocks, t * place, &lay, depth + 1, out, skipped);
+                        shapes(be, blocks, xf * DMat4::from_translation(-*base), &lay, depth + 1, out, places, skipped);
+                    }
+                    // a component needs a transform that can be undone (a block squashed flat has none)
+                    let k = longest(&xf);
+                    if xf.is_finite() && k > 1e-12 && xf.determinant().abs() > 1e-9 * k.powi(3) {
+                        if let Some(layer) = part_layer(&out[start..], blocks.repeated.contains(&name)) {
+                            // the blocks inside it are part of it
+                            places.truncate(inner);
+                            places.push(Place { block: name.clone(), layer, range: start..out.len(), xf });
+                        }
                     }
                 }
             }
@@ -1033,7 +1178,7 @@ fn import_inner(m: &mut Model, ps: Vec<(i32, String)>, name: &str, units: Option
         None => ins.and_then(unit_scale).unwrap_or((0.001, "mm")),
     };
     // blocks: name → (base point, entities)
-    let mut blocks: HashMap<String, (DVec3, Vec<Ent>)> = HashMap::new();
+    let mut blocks = Blocks::default();
     let mut cur: Option<(String, DVec3, Vec<(i32, String)>)> = None;
     for (k, (c, v)) in blocks_raw.iter().enumerate() {
         if *c == 0 && v.trim() == "BLOCK" {
@@ -1054,14 +1199,25 @@ fn import_inner(m: &mut Model, ps: Vec<(i32, String)>, name: &str, units: Option
             if let Some((name, base, body)) = cur.take() {
                 // drop the BLOCK header pairs (before the first entity)
                 let first = body.iter().position(|(cc, _)| *cc == 0).unwrap_or(body.len());
-                blocks.insert(name, (base, entities(&body[first..])));
+                blocks.named.insert(name, (base, entities(&body[first..])));
             }
         } else if let Some((_, _, body)) = cur.as_mut() {
             body.push((*c, v.clone()));
         }
     }
     let t = DMat4::from_translation(at) * DMat4::from_scale(DVec3::splat(scale));
+    let ents = entities(&ents_raw);
+    {
+        let mut seen = std::collections::HashSet::new();
+        for e in blocks.named.values().flat_map(|(_, b)| b).chain(&ents).filter(|e| e.kind == "INSERT") {
+            let name = e.s(2).unwrap_or("").to_string();
+            if e.i(70) > 1 || e.i(71) > 1 || !seen.insert(name.clone()) {
+                blocks.repeated.insert(name);
+            }
+        }
+    }
     let mut shapes_out = vec![];
+    let mut places: Vec<Place> = vec![];
     let mut skipped = 0;
     VISITS.with(|v| v.set(0));
     OVER.with(|o| o.set(false));
@@ -1070,9 +1226,9 @@ fn import_inner(m: &mut Model, ps: Vec<(i32, String)>, name: &str, units: Option
     IMPORT_STARTED.with(|s| s.set(Some(crate::clock::Instant::now())));
     STOPPED.with(|s| s.set(false));
     WORK.with(|w| w.set(0));
-    for e in entities(&ents_raw) {
+    for e in &ents {
         crate::deadline::poll();
-        shapes(&e, &blocks, t, "0", 0, &mut shapes_out, &mut skipped);
+        shapes(e, &blocks, t, "0", 0, &mut shapes_out, &mut places, &mut skipped);
         if OVER.with(|o| o.get()) {
             break;
         }
@@ -1125,7 +1281,14 @@ fn import_inner(m: &mut Model, ps: Vec<(i32, String)>, name: &str, units: Option
     let mut by_layer: std::collections::BTreeMap<String, Vec<Shape>> = Default::default();
     let (mut labels, mut dimensions) = (0, 0);
     let mut hidden_labels = 0;
-    for (l, s) in shapes_out {
+    // what components draw isn't drawn loose as well, but a wall may still borrow its lines (a window that is a block)
+    let mut part_lines: Vec<(String, DVec3, DVec3)> = vec![];
+    let mut ranges = places.iter().map(|p| p.range.clone()).peekable();
+    for (i, (l, s)) in shapes_out.into_iter().enumerate() {
+        while ranges.peek().is_some_and(|r| r.end <= i) {
+            ranges.next();
+        }
+        let in_part = ranges.peek().is_some_and(|r| r.contains(&i));
         match s {
             // labels and dimensions can't be tagged, so one on a hidden layer is left out rather than shown
             Shape::Text(..) | Shape::Dim(..) | Shape::Measure { .. } if hidden.contains(&l) => hidden_labels += 1,
@@ -1155,9 +1318,23 @@ fn import_inner(m: &mut Model, ps: Vec<(i32, String)>, name: &str, units: Option
                 m.annotations.push(crate::model::Annotation::Text { id, at, text, leader: Some(leader) });
                 dimensions += 1;
             }
+            s if in_part => {
+                if let Shape::Path(p) = s {
+                    if p.len() == 2 && !hidden.contains(&l) {
+                        part_lines.push((l, p[0], p[1]));
+                    }
+                }
+            }
             s => by_layer.entry(l).or_default().push(s),
         }
     }
+    let mut placed: HashMap<String, Vec<Place>> = HashMap::new();
+    for p in places {
+        by_layer.entry(p.layer.clone()).or_default();
+        placed.entry(p.layer.clone()).or_default().push(p);
+    }
+    let mut parts = Parts::default();
+    let mut placements = 0;
     let outer = m.begin_group(name.to_string());
     let mut faces = 0;
     let layers = by_layer.len();
@@ -1167,10 +1344,13 @@ fn import_inner(m: &mut Model, ps: Vec<(i32, String)>, name: &str, units: Option
         .iter()
         .filter(|(l, _)| !hidden.contains(*l))
         .flat_map(|(l, ss)| ss.iter().filter_map(move |s| if let Shape::Path(p) = s { (p.len() == 2).then(|| (l.clone(), p[0], p[1])) } else { None }))
+        .chain(part_lines)
         .collect();
     let mut bulks: Vec<Bulk> = vec![];
     // hatches wait until every layer's own faces exist (bulk index, loops)
     let mut hatches: Vec<(usize, Vec<Vec<DVec3>>)> = vec![];
+    let mut edges = 0;
+    VISITS.with(|v| v.set(0));
     for (layer, shapes) in by_layer {
         let g = m.begin_group(layer.clone());
         let mut b = Bulk::new(g);
@@ -1226,23 +1406,33 @@ fn import_inner(m: &mut Model, ps: Vec<(i32, String)>, name: &str, units: Option
                 }
                 if look.weight.is_some() || look.line.is_some() {
                     let style = crate::drafting::TagStyle { weight_mm: look.weight.unwrap_or(0.0), line: look.line.unwrap_or("").into(), ..Default::default() };
-                    m.drafting.tag_styles.insert(layer, crate::drafting::Keep::Known(style));
+                    m.drafting.tag_styles.insert(layer.clone(), crate::drafting::Keep::Known(style));
                 }
             }
+        }
+        for p in placed.remove(&layer).unwrap_or_default() {
+            if tick(16) {
+                break;
+            }
+            let (f, e) = parts.place(m, &blocks, &p, g);
+            faces += f;
+            edges += e;
+            placements += 1;
         }
         bulks.push(b);
     }
     faces += add_hatches(m, &mut bulks, hatches);
-    let mut edges: usize = bulks.iter().map(|b| b.edges.len()).sum();
+    edges += bulks.iter().map(|b| b.edges.len()).sum::<usize>();
     edges += cut_across_layers(m, &mut bulks);
     m.active_group = m.groups.get(&outer).and_then(|g| g.parent);
-    if late() {
+    // (a definition cut short by the expansion's own limit would be half a block)
+    if late() || OVER.with(|o| o.replace(false)) {
         IMPORT_STARTED.with(|s| s.set(None));
         STOPPED.with(|s| s.set(false));
         bail!("that DXF took more than {MAX_IMPORT_SECONDS} seconds to build, or would make more than {MAX_EDGES} edges or {MAX_FACES} faces (crossing lines make a face for every cell), so none of it was imported. Try a smaller part of the drawing");
     }
     IMPORT_STARTED.with(|s| s.set(None));
-    Ok(DxfResult { group: outer, layers, faces, edges, units: unit.into(), skipped, labels, dimensions, focus, hidden_layers: bulks.iter().filter(|b| b.hidden).count(), hidden_labels })
+    Ok(DxfResult { group: outer, layers, faces, edges, units: unit.into(), skipped, labels, dimensions, focus, hidden_layers: bulks.iter().filter(|b| b.hidden).count(), hidden_labels, components: parts.made.values().map(Vec::len).sum(), placements })
 }
 
 /// Most lines a wall layer may borrow from other layers (window detection is quadratic in them).
