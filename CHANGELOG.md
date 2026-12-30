@@ -11,6 +11,16 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Pictures from RenderCraft.** File › Pictures from RenderCraft… shows the pictures and films you saved there of the model
   that is open, the newest first. Click one to see it in its folder. The files stay where you put them, and it needs the next
   RenderCraft. (rendercraft#117)
+- **OBJ files come in with their pictures.** Textures land where the file puts them, and see-through, roughness, metalness, glow
+  and normal maps come along. Keep the `.mtl` file and the pictures beside the OBJ; SketchCraft tells you about any it can't
+  find. Two files that use one name for different materials now keep both. (Refs #851)
+- **CAD layers look the way they were drawn.** Layers from DXF and DWG files keep their color, line weight and dashes as tags, and
+  layers that were off or frozen come in hidden instead of on top of the plan. Door numbers and room names written in blocks
+  come along, and binary DXF files open too. (Refs #851)
+
+### Security
+- **The plugin library and the Warehouse must be signed.** SketchCraft now refuses their lists unless they carry the project's
+  signature, so someone who broke into the website couldn't pass off another plugin or model. (#816)
 
 ### Fixed
 - **Walls drawn with the Line tool always fill in.** On a shape that wasn't square to the axes, the last line could close a wall

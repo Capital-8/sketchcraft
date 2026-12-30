@@ -62,6 +62,16 @@ Every installer type updates itself (macOS app, Windows `.msi` and setup
 `.exe`, Linux `.AppImage`, `.deb` and `.rpm`; Linux packages ask for an admin
 password). If an install fails, the card offers the download page instead.
 
+## The plugin library and the Warehouse
+
+The app takes trysketchcraft.com's `/plugins/index.json` and `/warehouse/index.json` only if they are signed with the
+update key above (`<file>.minisig` beside each). They list the SHA-256 of every plugin and model, so those two
+signatures cover everything. They are made on the maintainer's Mac with `npm run sign` in the site's repository after
+either index changes; the site's build stops if they are missing or out of date. The key is never on the site's servers.
+The community feed isn't signed: a GitHub job rebuilds it whenever a shared model is merged, and the key isn't kept there.
+
+If the update key is ever changed, sign with the old key until few people run a version that only knows that one.
+
 ## Checking a download
 
 Every release lists `SHA256SUMS.txt` with the SHA-256 of each file on it. After

@@ -102,10 +102,11 @@ says which one and why.
 | `.sketchcraft` | SketchCraft | your own models (**Import…** is named for it: **Import SketchCraft, SketchUp, glTF/GLB, LayOut, CAD or OBJ…**) |
 | `.skp` | SketchUp 6 to 8 and 2013 onward | geometry, groups, components, colors and textures |
 | `.layout` | SketchUp LayOut | each page becomes editable linework, labels, dimensions, filled shapes and picture faces; layers become tags |
-| `.dwg`, `.dxf` | AutoCAD and most CAD apps | DXF works on its own. DWG needs a free helper (below) |
+| `.dwg`, `.dxf` | AutoCAD and most CAD apps | DXF works on its own, text or binary. DWG needs a free helper (below). Layers become tags with their color, line weight and dashes; layers that are off or frozen come in hidden |
 | `.ifc` | Revit, ArchiCAD and other BIM apps | needs a free helper (below). Each element becomes a group, tagged by storey |
 | `.gltf`, `.glb` | glTF 2.0 | static triangle meshes with embedded buffers and images |
-| `.fbx`, `.obj` | Blender, game and 3D apps | |
+| `.fbx` | Blender, game and 3D apps | |
+| `.obj` | Blender, game and 3D apps | keep its `.mtl` file and pictures in the same folder, or one inside it: colors, see-through materials, roughness, metalness, glow and PNG or JPEG pictures come along |
 | `.ply`, `.las`, `.xyz`, `.pts` | 3D scans | point clouds in color; drawing tools snap to scan points |
 
 **File › Open…** of a `.skp` starts from the camera SketchUp saved with it (where it stood, where it looked), so

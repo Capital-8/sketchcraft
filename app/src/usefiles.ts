@@ -160,7 +160,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
 
   /** what a CAD import made, in a sentence */
   const cadSummary = (name: string, r: Reply) =>
-    `Imported ${name}: ${r.layers} layer${r.layers === 1 ? "" : "s"} (as tags), ${r.faces} faces, ${r.labels ? `${r.labels} labels, ` : ""}${r.dimensions ? `${r.dimensions} dimensions, ` : ""}read as ${r.units}${r.skipped ? `; ${r.skipped} hatch/other items skipped` : ""}. A floor plan? Right-click it › Raise walls.`;
+    `Imported ${name}: ${r.layers} layer${r.layers === 1 ? "" : "s"} (as tags), ${r.faces} faces, ${r.labels ? `${r.labels} labels, ` : ""}${r.dimensions ? `${r.dimensions} dimensions, ` : ""}read as ${r.units}${r.skipped ? `; ${r.skipped} hatch/other items skipped` : ""}${r.hidden_layers ? `; ${r.hidden_layers} ${r.hidden_layers === 1 ? "layer is" : "layers are"} hidden, as in the drawing` : ""}. A floor plan? Right-click it › Raise walls.`;
 
   /** after a CAD import: land on where most of the drawing is (not a scaled-up sheet border) */
   const landOn = (r: Reply) => {
