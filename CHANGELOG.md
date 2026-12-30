@@ -9,6 +9,10 @@ What changed in each SketchCraft release, newest first. The format follows
 ### Added
 - **A new supporter in About**: Evan Witek. Thank you!
 
+### Security
+- **The plugin library and the Warehouse must be signed.** SketchCraft now refuses their lists unless they carry the project's
+  signature, so someone who broke into the website couldn't pass off another plugin or model. (#816)
+
 ### Fixed
 - **Walls drawn with the Line tool always fill in.** On a shape that wasn't square to the axes, the last line could close a wall
   that then stayed empty, and a line drawn from edge to edge might not cut the face. Reported by evpix. (#1050)
