@@ -2,8 +2,22 @@
 // height; the dialog knows which look it's in (and none once something is moved); and a Blender render is sent the
 // dialog's sun and sky, scaled so the defaults are Blender's defaults, with the warmth and haze.
 import { expect, it } from "vitest";
-import { farCamera, renderClock, readSceneRender, blenderLook, lookOf, LOOKS, RENDER_DEFAULTS } from "../src/renderlooks";
+import { farCamera, renderClock, displayedSamples, readSceneRender, blenderLook, lookOf, LOOKS, RENDER_DEFAULTS } from "../src/renderlooks";
 import en from "../src/locale-en";
+
+it("Render more counts only accepted passes after Stop (#927)", () => {
+  // Stop hid the pass from 6 to 12, but the engine finished it before the next click.
+  const first = displayedSamples(6, 1, 13);
+  expect(first).toBe(7);
+  expect(displayedSamples(first, 7, 20)).toBe(14);
+  expect(displayedSamples(14, 8, 28)).toBe(22);
+});
+
+it("starts fresh with a cached view and honours a reset in the engine", () => {
+  expect(displayedSamples(0, 1, 65)).toBe(1);
+  expect(displayedSamples(6, 1, 7)).toBe(7);
+  expect(displayedSamples(6, 1, 1)).toBe(1);
+});
 
 it("has day and night looks, each a label and every setting in range", () => {
   expect(LOOKS.map((l) => l.id)).toEqual(["clear", "golden", "overcast", "hazy", "blue", "night", "moon", "lamps"]);
