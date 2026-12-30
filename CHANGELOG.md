@@ -18,13 +18,15 @@ What changed in each SketchCraft release, newest first. The format follows
   layers that were off or frozen come in hidden instead of on top of the plan. Door numbers and room names written in blocks
   come along, and binary DXF files open too. (Refs #851)
 - **CAD blocks become components.** A door or a chair placed 40 times in a DXF or DWG file is now one component placed 40 times:
-  edit one and they all change. Walls, whole floor plans and blocks drawn on several layers still come in as loose lines. (Refs #851)
+  edit one and they all change. Walls and whole floor plans still come in as loose lines. (Refs #851)
 
 ### Security
 - **The plugin library and the Warehouse must be signed.** SketchCraft now refuses their lists unless they carry the project's
   signature, so someone who broke into the website couldn't pass off another plugin or model. (#816)
 
 ### Fixed
+- **Hiding a tag reaches inside components.** Turning off a tag now also hides what carries it inside a component, such as a door's
+  swing or a tagged part of a SketchUp import, and renaming a tag renames it there too. (Refs #851)
 - **Walls drawn with the Line tool always fill in.** On a shape that wasn't square to the axes, the last line could close a wall
   that then stayed empty, and a line drawn from edge to edge might not cut the face. Reported by evpix. (#1050)
 - **Render more counts right after Stop.** A pass that finished after you pressed Stop was counted, so the next go could do fewer

@@ -48,11 +48,11 @@ impl Model {
     fn part_and_rest(&self, root: &Model, scope: &BTreeMap<String, f64>, into: DMat4, id: Id, container: Option<Id>) -> Option<(Vec<Span>, Vec<Neighbour>)> {
         let mut sorted = Sorted::default();
 
-        for face in self.faces.values().filter(|f| !f.hidden && self.group_visible(f.group)) {
+        for face in self.faces.values().filter(|f| !f.hidden && self.group_shown(Some(&root.tags), f.group)) {
             let points: Vec<DVec3> = face.outer.iter().map(|&v| self.p(v)).collect();
             self.sort_points(&points, into, face.group, None, id, container, &mut sorted)?;
         }
-        for edge in self.edges.values().filter(|e| !e.hidden && self.group_visible(e.group)) {
+        for edge in self.edges.values().filter(|e| !e.hidden && self.group_shown(Some(&root.tags), e.group)) {
             let points = [self.p(edge.a), self.p(edge.b)];
             self.sort_points(&points, into, edge.group, None, id, container, &mut sorted)?;
         }

@@ -406,6 +406,18 @@ impl Engine {
                 for i in m.instances.values_mut().filter(|i| i.tag.as_deref() == Some(tag.as_str())) {
                     i.tag = Some(to.clone());
                 }
+                // and in the components that use it
+                let has = |t: &Option<String>| t.as_deref() == Some(tag.as_str());
+                for d in m.definitions.values_mut().filter(|d| d.model.tags.contains_key(&tag) || d.model.groups.values().any(|g| has(&g.tag)) || d.model.instances.values().any(|i| has(&i.tag))) {
+                    let dm = std::sync::Arc::make_mut(&mut d.model);
+                    if let Some(v) = dm.tags.remove(&tag) {
+                        dm.tags.insert(to.clone(), v);
+                    }
+                    let inside = dm.groups.values_mut().map(|g| &mut g.tag).chain(dm.instances.values_mut().map(|i| &mut i.tag));
+                    for t in inside.filter(|t| has(t)) {
+                        *t = Some(to.clone());
+                    }
+                }
                 json!({"tag": to})
             }
             Command::TagStyle { .. } | Command::EdgeStyle { .. } => return self.run_line_styles(cmd),
