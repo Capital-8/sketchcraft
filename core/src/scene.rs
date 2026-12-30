@@ -1136,7 +1136,11 @@ fn shown_changes(old: &Model, now: &Model) -> Option<(std::collections::HashSet<
     if old.groups == now.groups && old.tags == now.tags {
         return Some((HashSet::new(), HashSet::new()));
     }
-    let tags: HashSet<String> = old.tags.keys().chain(now.tags.keys()).filter(|t| old.tag_visible(&Some((*t).clone())) != now.tag_visible(&Some((*t).clone()))).cloned().collect();
+    let tags: HashSet<String> = old.tags.keys().chain(now.tags.keys()).filter(|t| {
+        // a tag the document has just listed takes over from a component's own list, where it may be off
+        let listed = old.tags.contains_key(*t) != now.tags.contains_key(*t);
+        old.tag_visible(&Some((*t).clone())) != now.tag_visible(&Some((*t).clone())) || (listed && now.definitions.values().any(|d| d.model.tags.get(*t) == Some(&false)))
+    }).cloned().collect();
     let mut groups: HashSet<u32> = HashSet::new();
     for (id, g) in &now.groups {
         let Some(o) = old.groups.get(id) else { continue };

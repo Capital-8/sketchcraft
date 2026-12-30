@@ -89,7 +89,7 @@ fn the_drawing_itself_stays_loose() {
     let flat = "0\n3DFACE\n8\n0\n10\n0\n20\n0\n11\n1\n21\n0\n12\n1\n22\n1\n13\n0\n23\n1\n";
     for (why, block, ents) in [
         ("on a wall layer", small.clone(), many("A-WALL", "B")),
-        ("on several layers", small.clone() + &line("Swing", [0.0, 0.0], [1.0, 1.0]), many("Doors", "B")),
+        ("partly a wall", small.clone() + &line("Walls", [0.0, 0.0], [1.0, 0.0]), many("Doors", "B")),
         ("a plan's size", rect("0", [0.0, 0.0], [12.0, 9.0]), many("Units", "B")),
         ("one small building", rect("0", [0.0, 0.0], [6.0, 5.0]), insert("0", "B", [0.0, 0.0], "")),
         ("squashed flat", small.clone(), insert("X", "B", [0.0, 0.0], "43\n0\n")),
@@ -148,4 +148,34 @@ fn a_window_block_still_opens_the_wall() {
     assert_eq!(r["components"], 1, "{r}");
     let r = run(&mut e, json!({"cmd": "raise_walls", "group": r["group"], "height": 2.5}));
     assert_eq!((r["walls"].as_u64(), r["windows"].as_u64()), (Some(2), Some(1)), "{r}");
+}
+
+/// A door drawn on three layers: the frame on the layer it is placed on, a leaf and a swing on their own.
+fn door(off: &str) -> String {
+    let b = line("0", [0.0, 0.0], [0.0, 0.1]) + &line("Leaf", [0.0, 0.0], [0.0, 0.9]) + &line("Swing", [0.0, 0.9], [0.9, 0.0]);
+    let ents: String = (0..4).map(|i| insert("Doors", "Door", [i as f64 * 2.0, 0.0], "")).collect();
+    dxf(&[("Door", [0.0, 0.0], &b)], &ents).replacen("0\nSECTION\n2\nBLOCKS\n", &format!("0\nSECTION\n2\nTABLES\n{off}0\nENDSEC\n0\nSECTION\n2\nBLOCKS\n"), 1)
+}
+
+#[test]
+fn a_block_on_several_layers_is_a_component_whose_layers_still_turn_off() {
+    let (mut e, r) = import(&door("0\nLAYER\n2\nSwing\n70\n0\n62\n-1\n"));
+    assert_eq!((r["components"].as_u64(), r["placements"].as_u64(), r["layers"].as_u64(), r["hidden_layers"].as_u64()), (Some(1), Some(4), Some(3), Some(1)), "{r}");
+    assert_eq!(e.model.tag_colors["Swing"], [1.0, 0.0, 0.0], "a layer only a component draws on has its look too");
+    assert_eq!(drawn(&e).len(), 8, "the swing is off in the drawing");
+    let set = |e: &mut Engine, tag: &str, on: bool| { run(e, json!({"cmd": "tag_visible", "tag": tag, "visible": on})); };
+    set(&mut e, "Swing", true);
+    assert_eq!(drawn(&e).len(), 12);
+    set(&mut e, "Leaf", false);
+    assert_eq!(drawn(&e).len(), 8);
+    set(&mut e, "Doors", false);
+    assert_eq!(drawn(&e).len(), 0, "the layer they are placed on hides all of it");
+}
+
+#[test]
+fn an_off_layer_hides_only_its_own_lines_and_a_frozen_one_the_whole_block() {
+    let (off, r) = import(&door("0\nLAYER\n2\nDoors\n70\n0\n62\n-1\n"));
+    assert_eq!((r["components"].as_u64(), drawn(&off).len()), (Some(0), 8), "the leaves and swings still show: {r}");
+    let (frozen, r) = import(&door("0\nLAYER\n2\nDoors\n70\n1\n62\n1\n"));
+    assert_eq!((r["components"].as_u64(), drawn(&frozen).len()), (Some(1), 0), "{r}");
 }

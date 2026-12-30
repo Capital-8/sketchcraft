@@ -2272,7 +2272,7 @@ pub enum Command {
     },
     /// Import a DXF drawing (text or, by `path`, binary): a group with a group per layer, tagged
     /// by layer, with the layer's color, line weight and line type; a layer that is off or frozen comes in hidden
-    /// (`hidden_layers`). A block drawn on one layer (a door, a chair) becomes a component, placed in its layer's group. Closed outlines become faces. `units` overrides the file's.
+    /// (`hidden_layers`). A block that is a part (a door, a chair) becomes a component, placed in its layer's group; one that draws on several layers has a tagged group for each inside. Closed outlines become faces. `units` overrides the file's.
     ImportDxf {
         #[serde(default)]
         path: Option<String>,

@@ -310,6 +310,30 @@ fn a_tag_turned_off_or_on_is_a_delta_that_ends_at_the_whole_scene() {
     same(&h, &live, "after undo of the tag");
 }
 
+/// The same for a tag that is only inside a component, and for one renamed there (#851).
+#[test]
+fn a_tag_inside_a_component_turned_off_is_a_delta_that_ends_at_the_whole_scene() {
+    let (mut live, groups) = rooms();
+    let room = run(&mut live, json!({"cmd": "make_component", "ids": [groups[0]], "name": "Room"}))["instance"].clone();
+    run(&mut live, json!({"cmd": "tag", "ids": [room], "tag": "Swing"}));
+    let made = run(&mut live, json!({"cmd": "make_component", "ids": [room, groups[2]], "name": "Two rooms"}));
+    let id = made["instance"].as_u64().unwrap();
+    run(&mut live, json!({"cmd": "duplicate", "ids": [id], "by": [0, 50, 0]}));
+    let mut h = whole(&read(&live.scene_binary_since(None)));
+    let all = h.lists["triFace"].len();
+    run(&mut live, json!({"cmd": "tag_visible", "tag": "Swing", "visible": false}));
+    assert!(step(&mut h, &live), "sent as a delta");
+    assert!(h.lists["triFace"].len() < all, "it is gone from the lists");
+    same(&h, &live, "after the tag went off");
+    run(&mut live, json!({"cmd": "rename_tag", "tag": "Swing", "to": "Door swing"}));
+    step(&mut h, &live);
+    same(&h, &live, "after the tag got a new name");
+    run(&mut live, json!({"cmd": "tag_visible", "tag": "Door swing", "visible": true}));
+    step(&mut h, &live);
+    assert_eq!(h.lists["triFace"].len(), all);
+    same(&h, &live, "after the tag came back");
+}
+
 #[test]
 fn a_group_hidden_moved_or_taken_apart_is_a_delta_that_ends_at_the_whole_scene() {
     let (mut live, groups) = rooms();

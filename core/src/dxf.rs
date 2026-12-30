@@ -2,7 +2,7 @@
 //! converter). Reads lines, polylines (with arc bulges), circles, arcs, 3D
 //! faces, polyface meshes and block references, in their layers and units.
 //! Each layer becomes a group tagged with the layer's name, with the layer's color, line weight and line type; a layer
-//! that is off or frozen comes in hidden. A block drawn on one layer becomes a component (see `part_layer`). Text and binary DXF are both read. Closed outlines
+//! that is off or frozen comes in hidden. A block that is a part (a door, a chair) becomes a component (see `part_layer`). Text and binary DXF are both read. Closed outlines
 //! become faces, ready to push/pull, the way SketchUp imports CAD.
 
 use std::collections::HashMap;
@@ -40,6 +40,7 @@ pub struct DxfResult {
 #[derive(Clone, Debug, Default)]
 struct Layer {
     hidden: bool,
+    frozen: bool,
     color: Option<[f32; 3]>,
     /// pen width in millimetres
     weight: Option<f64>,
@@ -98,6 +99,7 @@ fn layer_table(ps: &[(i32, String)]) -> HashMap<String, Layer> {
             Layer {
                 // off is a negative color, frozen a flag
                 hidden: number < 0 || e.i(70) & 1 == 1,
+                frozen: e.i(70) & 1 == 1,
                 color: match e.f(420) {
                     Some(c) if c >= 0.0 => Some([16, 8, 0].map(|k| ((c as i64 >> k) & 255) as f32 / 255.0)),
                     _ => numbered_color(number.saturating_abs()),
@@ -746,7 +748,10 @@ struct Blocks {
 /// One block reference that can be a component: the shapes it drew (`range` of the drawing's), and where it sits.
 struct Place {
     block: String,
+    /// the layer whose group it goes in
     layer: String,
+    /// it draws on more than one layer
+    mixed: bool,
     range: std::ops::Range<usize>,
     /// from the block's own units, with its base point at the origin, to the model
     xf: DMat4,
@@ -757,12 +762,12 @@ const MAX_PART: f64 = 10.0;
 /// ... and so do ones placed only once that are wider than this: a small building pasted in as one block.
 const MAX_LONE_PART: f64 = 4.0;
 
-/// The layer of a block reference whose shapes can become a component's, None when it has to stay loose:
+/// The one layer a block reference draws on (Some(None): several), for one that can become a component. None when it
+/// has to stay loose:
 /// - a wall layer's shapes are what Raise walls builds from
 /// - a hatch is cut and matched against the faces of the whole drawing, and so is a flat face
-/// - shapes on several layers: a layer can't be turned off inside a component
-fn part_layer(drawn: &[(String, Shape)], repeated: bool) -> Option<String> {
-    let mut layer: Option<&String> = None;
+fn part_layer(drawn: &[(String, Shape)], repeated: bool) -> Option<Option<String>> {
+    let (mut layer, mut mixed): (Option<&String>, bool) = (None, false);
     let (mut lo, mut hi, mut solid) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN), false);
     for (l, s) in drawn {
         let pts = match s {
@@ -775,7 +780,12 @@ fn part_layer(drawn: &[(String, Shape)], repeated: bool) -> Option<String> {
             // labels and dimensions go to the drawing itself either way
             Shape::Text(..) | Shape::Dim(..) | Shape::Measure { .. } => continue,
         };
+        let first = layer.is_none();
         if *layer.get_or_insert(l) != l {
+            mixed = true;
+        }
+        // (the name is looked at when it changes, not for every line)
+        if (first || mixed) && wallish(l) {
             return None;
         }
         for q in pts {
@@ -785,7 +795,8 @@ fn part_layer(drawn: &[(String, Shape)], repeated: bool) -> Option<String> {
     }
     let size = hi - lo;
     let fits = size.is_finite() && size.max_element() <= if repeated { MAX_PART } else { MAX_LONE_PART };
-    layer.filter(|l| fits && !wallish(l) && !(solid && size.z < 1e-6)).cloned()
+    let layer = layer?;
+    (fits && !(solid && size.z < 1e-6)).then(|| (!mixed).then(|| layer.clone()))
 }
 
 /// The components made from blocks: a block's lines once, placed many times.
@@ -841,25 +852,43 @@ fn part(blocks: &Blocks, block: &str, k: f64) -> Model {
         crate::deadline::poll();
         shapes(e, blocks, t, "0", 1, &mut drawn, &mut nested, &mut skipped);
     }
-    let g = def.begin_group(String::new());
-    let mut b = Bulk::new(g);
-    for (_, s) in drawn {
-        match s {
-            Shape::Face(p) => b.face(&mut def, &p),
-            Shape::Loop(mut p) => {
-                p.extend(p.first().copied());
-                b.path(&mut def, &p);
-            }
-            Shape::Path(p) => b.path(&mut def, &p),
-            _ => {}
+    let mut by_layer: std::collections::BTreeMap<String, Vec<Shape>> = Default::default();
+    for (l, s) in drawn {
+        if matches!(s, Shape::Face(_) | Shape::Loop(_) | Shape::Path(_)) {
+            by_layer.entry(l).or_default().push(s);
         }
     }
-    // straight in the component, not in a group inside it
-    def.vertices.values_mut().for_each(|v| v.group = None);
-    def.edges.values_mut().for_each(|e| e.group = None);
-    def.faces.values_mut().for_each(|f| f.group = None);
-    def.groups.remove(&g);
-    def.active_group = None;
+    let one = by_layer.len() == 1;
+    for (layer, list) in by_layer {
+        let g = def.begin_group(layer.clone());
+        let mut b = Bulk::new(g);
+        for s in list {
+            match s {
+                Shape::Face(p) => b.face(&mut def, &p),
+                Shape::Loop(mut p) => {
+                    p.extend(p.first().copied());
+                    b.path(&mut def, &p);
+                }
+                Shape::Path(p) => b.path(&mut def, &p),
+                _ => {}
+            }
+        }
+        def.active_group = None;
+        if one || layer == "0" {
+            // on the layer it is placed on: straight in the component, not in a group inside it
+            let inside = |x: &mut Option<Id>| {
+                if *x == Some(g) {
+                    *x = None;
+                }
+            };
+            def.vertices.values_mut().for_each(|v| inside(&mut v.group));
+            def.edges.values_mut().for_each(|e| inside(&mut e.group));
+            def.faces.values_mut().for_each(|f| inside(&mut f.group));
+            def.groups.remove(&g);
+        } else {
+            def.set_tag(&[g], Some(layer)).ok();
+        }
+    }
     def
 }
 
@@ -976,10 +1005,10 @@ fn shapes(e: &Ent, blocks: &Blocks, t: DMat4, layer: &str, depth: usize, out: &m
                     // a component needs a transform that can be undone (a block squashed flat has none)
                     let k = longest(&xf);
                     if xf.is_finite() && k > 1e-12 && xf.determinant().abs() > 1e-9 * k.powi(3) {
-                        if let Some(layer) = part_layer(&out[start..], blocks.repeated.contains(&name)) {
+                        if let Some(one) = part_layer(&out[start..], blocks.repeated.contains(&name)) {
                             // the blocks inside it are part of it
                             places.truncate(inner);
-                            places.push(Place { block: name.clone(), layer, range: start..out.len(), xf });
+                            places.push(Place { block: name.clone(), mixed: one.is_none(), layer: one.unwrap_or_else(|| lay.clone()), range: start..out.len(), xf });
                         }
                     }
                 }
@@ -1249,6 +1278,9 @@ fn import_inner(m: &mut Model, ps: Vec<(i32, String)>, name: &str, units: Option
         let names: std::collections::HashSet<&String> = shapes_out.iter().map(|(l, _)| l).collect();
         names.into_iter().filter(|l| look_of(l).hidden).cloned().collect()
     };
+    // A block that draws on several layers is hidden with the layer it is placed on only when that is frozen. When it is
+    // just off, what the block has on other layers still shows, so that one stays loose.
+    places.retain(|p| !p.mixed || !hidden.contains(&p.layer) || look_of(&p.layer).frozen);
     // where the drawing mostly is: percentiles of its points, so a sheet
     // border drawn hundreds of times larger doesn't decide the view
     let focus = {
@@ -1281,6 +1313,8 @@ fn import_inner(m: &mut Model, ps: Vec<(i32, String)>, name: &str, units: Option
     let mut by_layer: std::collections::BTreeMap<String, Vec<Shape>> = Default::default();
     let (mut labels, mut dimensions) = (0, 0);
     let mut hidden_labels = 0;
+    // every layer something is drawn on, loose or in a component
+    let mut drawn_layers: std::collections::BTreeSet<String> = Default::default();
     // what components draw isn't drawn loose as well, but a wall may still borrow its lines (a window that is a block)
     let mut part_lines: Vec<(String, DVec3, DVec3)> = vec![];
     let mut ranges = places.iter().map(|p| p.range.clone()).peekable();
@@ -1289,6 +1323,9 @@ fn import_inner(m: &mut Model, ps: Vec<(i32, String)>, name: &str, units: Option
             ranges.next();
         }
         let in_part = ranges.peek().is_some_and(|r| r.contains(&i));
+        if !matches!(s, Shape::Text(..) | Shape::Dim(..) | Shape::Measure { .. }) && !drawn_layers.contains(&l) {
+            drawn_layers.insert(l.clone());
+        }
         match s {
             // labels and dimensions can't be tagged, so one on a hidden layer is left out rather than shown
             Shape::Text(..) | Shape::Dim(..) | Shape::Measure { .. } if hidden.contains(&l) => hidden_labels += 1,
@@ -1331,13 +1368,29 @@ fn import_inner(m: &mut Model, ps: Vec<(i32, String)>, name: &str, units: Option
     let mut placed: HashMap<String, Vec<Place>> = HashMap::new();
     for p in places {
         by_layer.entry(p.layer.clone()).or_default();
+        drawn_layers.insert(p.layer.clone());
         placed.entry(p.layer.clone()).or_default().push(p);
     }
     let mut parts = Parts::default();
     let mut placements = 0;
     let outer = m.begin_group(name.to_string());
     let mut faces = 0;
-    let layers = by_layer.len();
+    let layers = drawn_layers.len();
+    for layer in drawn_layers.iter().filter(|l| *l != "0" || hidden.contains(*l)) {
+        // a tag the model already has keeps its own look
+        if m.tags.contains_key(layer) {
+            continue;
+        }
+        let look = look_of(layer);
+        m.tags.insert(layer.clone(), !look.hidden);
+        if let Some(c) = look.color {
+            m.tag_colors.insert(layer.clone(), c);
+        }
+        if look.weight.is_some() || look.line.is_some() {
+            let style = crate::drafting::TagStyle { weight_mm: look.weight.unwrap_or(0.0), line: look.line.unwrap_or("").into(), ..Default::default() };
+            m.drafting.tag_styles.insert(layer.clone(), crate::drafting::Keep::Known(style));
+        }
+    }
     // straight lines, by layer: a wall layer borrows the ones that join two of
     // its own points (the wall drawn on through a window on another layer)
     let lines: Vec<(String, DVec3, DVec3)> = by_layer
@@ -1393,22 +1446,7 @@ fn import_inner(m: &mut Model, ps: Vec<(i32, String)>, name: &str, units: Option
         mark_windows(m, &b);
         m.active_group = Some(outer);
         if layer != "0" || b.hidden {
-            // a tag the model already has keeps its own look
-            let new = !m.tags.contains_key(&layer);
             m.set_tag(&[g], Some(layer.clone())).ok();
-            if new {
-                let look = look_of(&layer);
-                if look.hidden {
-                    m.tags.insert(layer.clone(), false);
-                }
-                if let Some(c) = look.color {
-                    m.tag_colors.insert(layer.clone(), c);
-                }
-                if look.weight.is_some() || look.line.is_some() {
-                    let style = crate::drafting::TagStyle { weight_mm: look.weight.unwrap_or(0.0), line: look.line.unwrap_or("").into(), ..Default::default() };
-                    m.drafting.tag_styles.insert(layer.clone(), crate::drafting::Keep::Known(style));
-                }
-            }
         }
         for p in placed.remove(&layer).unwrap_or_default() {
             if tick(16) {
@@ -1432,7 +1470,7 @@ fn import_inner(m: &mut Model, ps: Vec<(i32, String)>, name: &str, units: Option
         bail!("that DXF took more than {MAX_IMPORT_SECONDS} seconds to build, or would make more than {MAX_EDGES} edges or {MAX_FACES} faces (crossing lines make a face for every cell), so none of it was imported. Try a smaller part of the drawing");
     }
     IMPORT_STARTED.with(|s| s.set(None));
-    Ok(DxfResult { group: outer, layers, faces, edges, units: unit.into(), skipped, labels, dimensions, focus, hidden_layers: bulks.iter().filter(|b| b.hidden).count(), hidden_labels, components: parts.made.values().map(Vec::len).sum(), placements })
+    Ok(DxfResult { group: outer, layers, faces, edges, units: unit.into(), skipped, labels, dimensions, focus, hidden_layers: drawn_layers.iter().filter(|l| hidden.contains(*l)).count(), hidden_labels, components: parts.made.values().map(Vec::len).sum(), placements })
 }
 
 /// Most lines a wall layer may borrow from other layers (window detection is quadratic in them).
