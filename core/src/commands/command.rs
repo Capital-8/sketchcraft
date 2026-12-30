@@ -2270,8 +2270,9 @@ pub enum Command {
         #[serde(flatten)]
         opts: RenderOpts,
     },
-    /// Import a DXF drawing (text DXF): a group with a group per layer, tagged
-    /// by layer; closed outlines become faces. `units` overrides the file's.
+    /// Import a DXF drawing (text or, by `path`, binary): a group with a group per layer, tagged
+    /// by layer, with the layer's color, line weight and line type; a layer that is off or frozen comes in hidden
+    /// (`hidden_layers`). Closed outlines become faces. `units` overrides the file's.
     ImportDxf {
         #[serde(default)]
         path: Option<String>,

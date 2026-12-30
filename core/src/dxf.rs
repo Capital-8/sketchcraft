@@ -1,7 +1,8 @@
 //! DXF import (AutoCAD's interchange format; DWG files come through it via a
 //! converter). Reads lines, polylines (with arc bulges), circles, arcs, 3D
 //! faces, polyface meshes and block references, in their layers and units.
-//! Each layer becomes a group tagged with the layer's name; closed outlines
+//! Each layer becomes a group tagged with the layer's name, with the layer's color, line weight and line type; a layer
+//! that is off or frozen comes in hidden. Text and binary DXF are both read. Closed outlines
 //! become faces, ready to push/pull, the way SketchUp imports CAD.
 
 use std::collections::HashMap;
@@ -26,6 +27,84 @@ pub struct DxfResult {
     /// where most of the drawing is (the 2nd to 98th percentile of its points),
     /// so the view can land on the plans and not a scaled-up sheet border
     pub focus: [DVec3; 2],
+    /// layers that are off or frozen in the drawing: they came in hidden
+    pub hidden_layers: usize,
+    /// labels and dimensions left out because their layer is off or frozen
+    pub hidden_labels: usize,
+}
+
+/// A layer as the drawing's layer table has it.
+#[derive(Clone, Debug, Default)]
+struct Layer {
+    hidden: bool,
+    color: Option<[f32; 3]>,
+    /// pen width in millimetres
+    weight: Option<f64>,
+    /// one of `drafting::LINE_STYLES`, when it isn't solid
+    line: Option<&'static str>,
+}
+
+/// AutoCAD's numbered colors. None for 7 (black or white, whichever shows) and what isn't a color.
+fn numbered_color(n: i64) -> Option<[f32; 3]> {
+    let rgb = |r: u8, g: u8, b: u8| Some([r, g, b].map(|x| x as f32 / 255.0));
+    match n {
+        1 => rgb(255, 0, 0),
+        2 => rgb(255, 255, 0),
+        3 => rgb(0, 255, 0),
+        4 => rgb(0, 255, 255),
+        5 => rgb(0, 0, 255),
+        6 => rgb(255, 0, 255),
+        8 => rgb(128, 128, 128),
+        9 => rgb(192, 192, 192),
+        // 24 hues of 15 degrees, each in five brightnesses, full (even) and half (odd) strength
+        10..=249 => {
+            let hue = (n / 10 - 1) as f32 * 0.25;
+            let bright = [1.0, 0.65, 0.5, 0.3, 0.15][(n % 10 / 2) as usize];
+            let pale = if n % 2 == 1 { 0.5 } else { 0.0 };
+            let part = |shift: f32| ((((hue + shift) % 6.0) - 3.0).abs() - 1.0).clamp(0.0, 1.0);
+            Some([0.0, 4.0, 2.0].map(|shift| (part(shift) * (1.0 - pale) + pale) * bright))
+        }
+        250..=255 => {
+            let g = [51, 91, 132, 173, 214, 255][(n - 250) as usize];
+            rgb(g, g, g)
+        }
+        _ => None,
+    }
+}
+
+/// The layer table, by lowercased name (names don't mind case), from the TABLES section.
+fn layer_table(ps: &[(i32, String)]) -> HashMap<String, Layer> {
+    let ents = entities(ps);
+    // a line type by its name when it is a usual one, else by whether it has gaps
+    let mut lines: HashMap<String, &'static str> = HashMap::new();
+    for e in ents.iter().filter(|e| e.kind == "LTYPE") {
+        let name = e.s(2).unwrap_or("").to_lowercase();
+        let gaps = e.codes.iter().any(|(c, v)| *c == 49 && v.trim().parse::<f64>().is_ok_and(|x| x < 0.0));
+        if !gaps {
+            continue;
+        }
+        let style = if ["center", "dashdot", "phantom", "divide"].iter().any(|x| name.contains(x)) { "center" } else if name.contains("hidden") || name.contains("dot") { "hidden" } else { "dashed" };
+        lines.insert(name, style);
+    }
+    let mut out = HashMap::new();
+    for e in ents.iter().filter(|e| e.kind == "LAYER") {
+        let Some(name) = e.s(2).filter(|n| !n.is_empty()) else { continue };
+        let number = e.i(62);
+        out.insert(
+            name.to_lowercase(),
+            Layer {
+                // off is a negative color, frozen a flag
+                hidden: number < 0 || e.i(70) & 1 == 1,
+                color: match e.f(420) {
+                    Some(c) if c >= 0.0 => Some([16, 8, 0].map(|k| ((c as i64 >> k) & 255) as f32 / 255.0)),
+                    _ => numbered_color(number.saturating_abs()),
+                },
+                weight: e.f(370).filter(|w| *w > 0.0).map(|w| (w / 100.0).clamp(crate::drafting::WEIGHT_RANGE.0, crate::drafting::WEIGHT_RANGE.1)),
+                line: e.s(6).and_then(|l| lines.get(&l.to_lowercase()).copied()),
+            },
+        );
+    }
+    out
 }
 
 #[derive(Clone, Debug)]
@@ -397,9 +476,66 @@ fn pairs(text: &str) -> Result<Vec<(i32, String)>> {
         if code.is_empty() {
             continue;
         }
-        let Ok(c) = code.parse::<i32>() else { bail!("this isn't a text DXF (binary DXF isn't supported; save as ASCII DXF)") };
+        let Ok(c) = code.parse::<i32>() else { bail!("this isn't a DXF file SketchCraft can read (a line that should be a number isn't one)") };
         let v = lines.next().unwrap_or("").to_string();
         out.push((c, v));
+    }
+    Ok(out)
+}
+
+/// How a binary DXF starts.
+const BINARY: &[u8] = b"AutoCAD Binary DXF\r\n\x1a\0";
+
+/// Group-code / value pairs of a binary DXF: the same pairs as the text form, each value in the size its code has.
+fn binary_pairs(bytes: &[u8]) -> Result<Vec<(i32, String)>> {
+    const CUT: &str = "this DXF file is cut short or damaged";
+    let mut at = BINARY.len();
+    let take = |at: &mut usize, n: usize| -> Result<&[u8]> {
+        let b = at.checked_add(n).and_then(|end| bytes.get(*at..end)).ok_or_else(|| anyhow::anyhow!(CUT))?;
+        *at += n;
+        Ok(b)
+    };
+    // codes are two bytes since AutoCAD R13, and one before it: the first is 0, followed by "SECTION"
+    let wide = bytes.get(at + 1) == Some(&0);
+    let mut out = Vec::new();
+    while at < bytes.len() {
+        crate::deadline::poll();
+        let code = if wide {
+            let b = take(&mut at, 2)?;
+            i16::from_le_bytes([b[0], b[1]]) as i32
+        } else {
+            match take(&mut at, 1)?[0] {
+                255 => {
+                    let b = take(&mut at, 2)?;
+                    i16::from_le_bytes([b[0], b[1]]) as i32
+                }
+                c => c as i32,
+            }
+        };
+        let value = match code {
+            10..=59 | 110..=149 | 210..=239 | 460..=469 | 1010..=1059 => f64::from_le_bytes(take(&mut at, 8)?.try_into()?).to_string(),
+            60..=79 | 170..=179 | 270..=289 | 370..=389 | 400..=409 | 1060..=1070 => i16::from_le_bytes(take(&mut at, 2)?.try_into()?).to_string(),
+            90..=99 | 420..=429 | 440..=459 | 1071 => i32::from_le_bytes(take(&mut at, 4)?.try_into()?).to_string(),
+            160..=169 => i64::from_le_bytes(take(&mut at, 8)?.try_into()?).to_string(),
+            290..=299 => take(&mut at, 1)?[0].to_string(),
+            // a run of raw bytes (a preview, a proxy): nothing here reads them
+            310..=319 | 1004 => {
+                let n = take(&mut at, 1)?[0] as usize;
+                take(&mut at, n)?;
+                String::new()
+            }
+            _ => {
+                let n = bytes[at..].iter().position(|b| *b == 0).ok_or_else(|| anyhow::anyhow!(CUT))?;
+                let text = String::from_utf8_lossy(take(&mut at, n)?).into_owned();
+                at += 1;
+                text
+            }
+        };
+        let end = code == 0 && value == "EOF";
+        out.push((code, value));
+        if end {
+            break;
+        }
     }
     Ok(out)
 }
@@ -704,7 +840,9 @@ fn shapes(e: &Ent, blocks: &HashMap<String, (DVec3, Vec<Ent>)>, t: DMat4, layer:
                 }
             }
         }
-        "TEXT" | "MTEXT" => {
+        // the text a block placed here carries (a door's number, a room's name), unless it is marked invisible
+        "ATTRIB" if e.i(70) & 1 == 1 => {}
+        "TEXT" | "MTEXT" | "ATTRIB" => {
             let raw = if e.kind == "MTEXT" {
                 // long MTEXT comes in 250-character pieces (code 3), then the rest (code 1)
                 let mut r: String = e.codes.iter().filter(|(c, _)| *c == 3).map(|(_, v)| v.as_str()).collect();
@@ -718,7 +856,8 @@ fn shapes(e: &Ent, blocks: &HashMap<String, (DVec3, Vec<Ent>)>, t: DMat4, layer:
                 return;
             }
             // TEXT: aligned text is placed by its second point; MTEXT is in world coordinates
-            let aligned = e.kind == "TEXT" && (e.i(72) != 0 || e.i(73) != 0) && e.f(11).is_some();
+            let up = e.i(if e.kind == "ATTRIB" { 74 } else { 73 });
+            let aligned = e.kind != "MTEXT" && (e.i(72) != 0 || up != 0) && e.f(11).is_some();
             let at = if aligned { e.p(11) } else { e.p(10) };
             let at = xf(vec![at], if e.kind == "MTEXT" { DMat4::IDENTITY } else { o })[0];
             out.push((lay, Shape::Text(at, text.chars().take(200).collect())));
@@ -807,7 +946,7 @@ fn shapes(e: &Ent, blocks: &HashMap<String, (DVec3, Vec<Ent>)>, t: DMat4, layer:
             }
             _ => *skipped += 1,
         },
-        "POINT" | "ATTRIB" | "ATTDEF" | "VIEWPORT" | "SOLID" | "LEADER" | "MLEADER" | "IMAGE" | "WIPEOUT" => *skipped += 1,
+        "POINT" | "ATTDEF" | "VIEWPORT" | "SOLID" | "LEADER" | "MLEADER" | "IMAGE" | "WIPEOUT" => *skipped += 1,
         _ => *skipped += 1,
     }
 }
@@ -837,7 +976,17 @@ pub fn named_units(u: &str) -> Option<(f64, &'static str)> {
 
 /// Import DXF text into its own group (a group per layer inside it).
 pub fn import(m: &mut Model, text: &str, name: &str, units: Option<&str>, at: DVec3) -> Result<DxfResult> {
-    let r = import_inner(m, text, name, units, at);
+    import_pairs(m, pairs(text)?, name, units, at)
+}
+
+/// Import a DXF file's bytes, text or binary.
+pub fn import_bytes(m: &mut Model, bytes: &[u8], name: &str, units: Option<&str>, at: DVec3) -> Result<DxfResult> {
+    let ps = if bytes.starts_with(BINARY) { binary_pairs(bytes)? } else { pairs(&String::from_utf8_lossy(bytes))? };
+    import_pairs(m, ps, name, units, at)
+}
+
+fn import_pairs(m: &mut Model, ps: Vec<(i32, String)>, name: &str, units: Option<&str>, at: DVec3) -> Result<DxfResult> {
+    let r = import_inner(m, ps, name, units, at);
     // never leave the clock or the stop flag set for other callers of the builders
     IMPORT_STARTED.with(|s| s.set(None));
     STOPPED.with(|s| s.set(false));
@@ -845,10 +994,10 @@ pub fn import(m: &mut Model, text: &str, name: &str, units: Option<&str>, at: DV
     r
 }
 
-fn import_inner(m: &mut Model, text: &str, name: &str, units: Option<&str>, at: DVec3) -> Result<DxfResult> {
-    let ps = pairs(text)?;
+fn import_inner(m: &mut Model, ps: Vec<(i32, String)>, name: &str, units: Option<&str>, at: DVec3) -> Result<DxfResult> {
     // sections
     let mut header: Vec<(i32, String)> = vec![];
+    let mut tables: Vec<(i32, String)> = vec![];
     let mut blocks_raw: Vec<(i32, String)> = vec![];
     let mut ents_raw: Vec<(i32, String)> = vec![];
     let mut i = 0;
@@ -864,6 +1013,7 @@ fn import_inner(m: &mut Model, text: &str, name: &str, units: Option<&str>, at: 
             let body = ps[start..j].to_vec();
             match which.as_str() {
                 "HEADER" => header = body,
+                "TABLES" => tables = body,
                 "BLOCKS" => blocks_raw = body,
                 "ENTITIES" => ents_raw = body,
                 _ => {}
@@ -937,11 +1087,19 @@ fn import_inner(m: &mut Model, text: &str, name: &str, units: Option<&str>, at: 
     if shapes_out.is_empty() {
         bail!("nothing SketchCraft can draw in that DXF ({skipped} text, hatch or other items skipped)");
     }
+    let table = layer_table(&tables);
+    let look_of = |layer: &str| table.get(&layer.to_lowercase()).cloned().unwrap_or_default();
+    let hidden: std::collections::HashSet<String> = {
+        let names: std::collections::HashSet<&String> = shapes_out.iter().map(|(l, _)| l).collect();
+        names.into_iter().filter(|l| look_of(l).hidden).cloned().collect()
+    };
     // where the drawing mostly is: percentiles of its points, so a sheet
     // border drawn hundreds of times larger doesn't decide the view
     let focus = {
         let (mut xs, mut ys, mut zs) = (vec![], vec![], vec![]);
-        for (_, sh) in &shapes_out {
+        // (what is hidden doesn't count, unless all of it is)
+        let all = shapes_out.iter().all(|(l, _)| hidden.contains(l));
+        for (_, sh) in shapes_out.iter().filter(|(l, _)| all || !hidden.contains(l)) {
             let pts: &[DVec3] = match sh {
                 Shape::Path(p) | Shape::Loop(p) | Shape::Face(p) => p,
                 Shape::Hatch(ls) => ls.first().map(|l| l.as_slice()).unwrap_or(&[]),
@@ -966,8 +1124,11 @@ fn import_inner(m: &mut Model, text: &str, name: &str, units: Option<&str>, at: 
     };
     let mut by_layer: std::collections::BTreeMap<String, Vec<Shape>> = Default::default();
     let (mut labels, mut dimensions) = (0, 0);
+    let mut hidden_labels = 0;
     for (l, s) in shapes_out {
         match s {
+            // labels and dimensions can't be tagged, so one on a hidden layer is left out rather than shown
+            Shape::Text(..) | Shape::Dim(..) | Shape::Measure { .. } if hidden.contains(&l) => hidden_labels += 1,
             Shape::Text(at, text) => {
                 let id = m.new_id();
                 m.annotations.push(crate::model::Annotation::Text { id, at, text, leader: None });
@@ -1004,6 +1165,7 @@ fn import_inner(m: &mut Model, text: &str, name: &str, units: Option<&str>, at: 
     // its own points (the wall drawn on through a window on another layer)
     let lines: Vec<(String, DVec3, DVec3)> = by_layer
         .iter()
+        .filter(|(l, _)| !hidden.contains(*l))
         .flat_map(|(l, ss)| ss.iter().filter_map(move |s| if let Shape::Path(p) = s { (p.len() == 2).then(|| (l.clone(), p[0], p[1])) } else { None }))
         .collect();
     let mut bulks: Vec<Bulk> = vec![];
@@ -1013,6 +1175,7 @@ fn import_inner(m: &mut Model, text: &str, name: &str, units: Option<&str>, at: 
         let g = m.begin_group(layer.clone());
         let mut b = Bulk::new(g);
         b.walls = wallish(&layer);
+        b.hidden = hidden.contains(&layer);
         for s in shapes {
             match s {
                 // 3D faces go in as they are
@@ -1049,8 +1212,23 @@ fn import_inner(m: &mut Model, text: &str, name: &str, units: Option<&str>, at: 
         faces += b.faces + b.find_faces(m);
         mark_windows(m, &b);
         m.active_group = Some(outer);
-        if layer != "0" {
-            m.set_tag(&[g], Some(layer)).ok();
+        if layer != "0" || b.hidden {
+            // a tag the model already has keeps its own look
+            let new = !m.tags.contains_key(&layer);
+            m.set_tag(&[g], Some(layer.clone())).ok();
+            if new {
+                let look = look_of(&layer);
+                if look.hidden {
+                    m.tags.insert(layer.clone(), false);
+                }
+                if let Some(c) = look.color {
+                    m.tag_colors.insert(layer.clone(), c);
+                }
+                if look.weight.is_some() || look.line.is_some() {
+                    let style = crate::drafting::TagStyle { weight_mm: look.weight.unwrap_or(0.0), line: look.line.unwrap_or("").into(), ..Default::default() };
+                    m.drafting.tag_styles.insert(layer, crate::drafting::Keep::Known(style));
+                }
+            }
         }
         bulks.push(b);
     }
@@ -1064,7 +1242,7 @@ fn import_inner(m: &mut Model, text: &str, name: &str, units: Option<&str>, at: 
         bail!("that DXF took more than {MAX_IMPORT_SECONDS} seconds to build, or would make more than {MAX_EDGES} edges or {MAX_FACES} faces (crossing lines make a face for every cell), so none of it was imported. Try a smaller part of the drawing");
     }
     IMPORT_STARTED.with(|s| s.set(None));
-    Ok(DxfResult { group: outer, layers, faces, edges, units: unit.into(), skipped, labels, dimensions, focus })
+    Ok(DxfResult { group: outer, layers, faces, edges, units: unit.into(), skipped, labels, dimensions, focus, hidden_layers: bulks.iter().filter(|b| b.hidden).count(), hidden_labels })
 }
 
 /// Most lines a wall layer may borrow from other layers (window detection is quadratic in them).
@@ -1173,7 +1351,8 @@ fn add_hatches(m: &mut Model, bulks: &mut [Bulk], hatches: Vec<(usize, Vec<Vec<D
         let q = |x: f64| (x / 1e-5).round() as i64;
         (q(lo.x), q(lo.y), q(hi.x), q(hi.y), q(lo.z), q(area(l).abs()))
     };
-    let existing: std::collections::HashSet<_> = m.faces.values().map(|f| sig(&f.outer.iter().map(|v| m.p(*v)).collect::<Vec<_>>())).collect();
+    let unseen: std::collections::HashSet<Id> = bulks.iter().filter(|b| b.hidden).map(|b| b.group).collect();
+    let existing: std::collections::HashSet<_> = m.faces.values().filter(|f| f.group.is_none_or(|g| !unseen.contains(&g))).map(|f| sig(&f.outer.iter().map(|v| m.p(*v)).collect::<Vec<_>>())).collect();
     let inside = |p: DVec2, l: &[DVec3]| {
         let mut c = false;
         for i in 0..l.len() {
@@ -1271,7 +1450,8 @@ fn cut_across_layers(m: &mut Model, bulks: &mut [Bulk]) -> usize {
     }
     let mut flats: Vec<Flat> = vec![];
     // one pass over the faces (not one per layer: a drawing can have tens of thousands of layers)
-    let layer_of: std::collections::HashMap<Id, usize> = bulks.iter().enumerate().map(|(li, b)| (b.group, li)).collect();
+    // (a hidden layer cuts nothing: the hole would show, and not what made it)
+    let layer_of: std::collections::HashMap<Id, usize> = bulks.iter().enumerate().filter(|(_, b)| !b.hidden).map(|(li, b)| (b.group, li)).collect();
     {
         for (id, f) in m.faces.iter() {
             crate::deadline::poll();
@@ -1404,13 +1584,15 @@ struct Bulk {
     walls: bool,
     /// windows found in a wall layer: their four corners
     windows: Vec<[DVec3; 4]>,
+    /// its layer is off or frozen in the drawing
+    hidden: bool,
 }
 
 const Q: f64 = 1e-6;
 
 impl Bulk {
     fn new(group: Id) -> Bulk {
-        Bulk { group, at: HashMap::new(), edges: Default::default(), ids: HashMap::new(), loose: vec![], faces: 0, walls: false, windows: vec![] }
+        Bulk { group, at: HashMap::new(), edges: Default::default(), ids: HashMap::new(), loose: vec![], faces: 0, walls: false, windows: vec![], hidden: false }
     }
 
     fn key(p: DVec3) -> (i64, i64, i64) {

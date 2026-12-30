@@ -216,26 +216,26 @@ impl Engine {
                 json!({"path": path, "objects": w.objects, "triangles": w.triangles, "vertices": w.vertices, "unit": w.unit, "solid": w.solid})
             }
             Command::ImportDxf { path, text, units, at, name } => {
-                let text = match (text, &path) {
-                    (Some(t), _) => t,
-                    (None, Some(p)) => String::from_utf8_lossy(&crate::safety::read_regular_whole(std::path::Path::new(p))?).into_owned(),
+                let bytes = match (text, &path) {
+                    (Some(t), _) => t.into_bytes(),
+                    (None, Some(p)) => crate::safety::read_regular_whole(std::path::Path::new(p))?,
                     _ => bail!("import_dxf needs a path or text"),
                 };
                 let label = name.or_else(|| path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).map(|s| tidy_name(&s.to_string_lossy()))).unwrap_or_else(|| "DXF drawing".into());
-                let r = crate::dxf::import(m, &text, &label, units.as_deref(), v3(at))?;
-                json!({"group": r.group, "layers": r.layers, "faces": r.faces, "edges": r.edges, "units": r.units, "skipped": r.skipped, "labels": r.labels, "dimensions": r.dimensions, "focus": [r.focus[0].to_array(), r.focus[1].to_array()]})
+                let r = crate::dxf::import_bytes(m, &bytes, &label, units.as_deref(), v3(at))?;
+                json!({"group": r.group, "layers": r.layers, "faces": r.faces, "edges": r.edges, "units": r.units, "skipped": r.skipped, "labels": r.labels, "dimensions": r.dimensions, "focus": [r.focus[0].to_array(), r.focus[1].to_array()], "hidden_layers": r.hidden_layers, "hidden_labels": r.hidden_labels})
             }
             Command::ImportDwg { path, units, at } => {
                 let scratch = crate::safety::TempDir::new("sketchcraft-dwg")?;
                 let tmp = scratch.path().to_path_buf();
                 let dxf = crate::dwg::to_dxf(std::path::Path::new(&path), &tmp);
                 let r = dxf.and_then(|d| {
-                    let text = String::from_utf8_lossy(&crate::safety::read_regular_whole(&d)?).into_owned();
+                    let bytes = crate::safety::read_regular_whole(&d)?;
                     let label = std::path::Path::new(&path).file_stem().map(|s| tidy_name(&s.to_string_lossy())).unwrap_or_else(|| "DWG drawing".into());
-                    crate::dxf::import(m, &text, &label, units.as_deref(), v3(at))
+                    crate::dxf::import_bytes(m, &bytes, &label, units.as_deref(), v3(at))
                 });
                 let r = r?;
-                json!({"group": r.group, "layers": r.layers, "faces": r.faces, "edges": r.edges, "units": r.units, "skipped": r.skipped, "labels": r.labels, "dimensions": r.dimensions, "focus": [r.focus[0].to_array(), r.focus[1].to_array()]})
+                json!({"group": r.group, "layers": r.layers, "faces": r.faces, "edges": r.edges, "units": r.units, "skipped": r.skipped, "labels": r.labels, "dimensions": r.dimensions, "focus": [r.focus[0].to_array(), r.focus[1].to_array()], "hidden_layers": r.hidden_layers, "hidden_labels": r.hidden_labels})
             }
             Command::ExportDwg { path } => {
                 let scratch = crate::safety::TempDir::new("sketchcraft-dwgout")?;
