@@ -67,7 +67,8 @@ fn map_ref(rest: &str) -> Option<MapRef> {
         let mut got = Vec::new();
         for k in 0..most {
             tail = tail.trim_start();
-            let (word, after) = tail.split_once(char::is_whitespace)?;
+            // the last word is the file's name, never a value
+            let Some((word, after)) = tail.split_once(char::is_whitespace) else { break };
             let n = word.parse::<f32>().ok().filter(|n| n.is_finite());
             if numbers && n.is_none() && k > 0 {
                 break;
