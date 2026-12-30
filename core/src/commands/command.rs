@@ -1241,7 +1241,8 @@ pub enum Command {
         #[serde(flatten)]
         opts: RenderOpts,
     },
-    /// Import an OBJ file; each object becomes a group. `up` "y" (default) or "z".
+    /// Import an OBJ file; each object becomes a group. `up` "y" (default) or "z". By `path` its .mtl comes too, with
+    /// the pictures it names in the same folder or one inside it (`skipped_pictures` lists any that couldn't be used).
     ImportObj {
         #[serde(default)]
         path: Option<String>,
