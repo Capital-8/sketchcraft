@@ -223,7 +223,7 @@ impl Engine {
                 };
                 let label = name.or_else(|| path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).map(|s| tidy_name(&s.to_string_lossy()))).unwrap_or_else(|| "DXF drawing".into());
                 let r = crate::dxf::import_bytes(m, &bytes, &label, units.as_deref(), v3(at))?;
-                json!({"group": r.group, "layers": r.layers, "faces": r.faces, "edges": r.edges, "units": r.units, "skipped": r.skipped, "labels": r.labels, "dimensions": r.dimensions, "focus": [r.focus[0].to_array(), r.focus[1].to_array()], "hidden_layers": r.hidden_layers, "hidden_labels": r.hidden_labels})
+                json!({"group": r.group, "layers": r.layers, "faces": r.faces, "edges": r.edges, "units": r.units, "skipped": r.skipped, "labels": r.labels, "dimensions": r.dimensions, "focus": [r.focus[0].to_array(), r.focus[1].to_array()], "hidden_layers": r.hidden_layers, "hidden_labels": r.hidden_labels, "components": r.components, "placements": r.placements})
             }
             Command::ImportDwg { path, units, at } => {
                 let scratch = crate::safety::TempDir::new("sketchcraft-dwg")?;
@@ -235,7 +235,7 @@ impl Engine {
                     crate::dxf::import_bytes(m, &bytes, &label, units.as_deref(), v3(at))
                 });
                 let r = r?;
-                json!({"group": r.group, "layers": r.layers, "faces": r.faces, "edges": r.edges, "units": r.units, "skipped": r.skipped, "labels": r.labels, "dimensions": r.dimensions, "focus": [r.focus[0].to_array(), r.focus[1].to_array()], "hidden_layers": r.hidden_layers, "hidden_labels": r.hidden_labels})
+                json!({"group": r.group, "layers": r.layers, "faces": r.faces, "edges": r.edges, "units": r.units, "skipped": r.skipped, "labels": r.labels, "dimensions": r.dimensions, "focus": [r.focus[0].to_array(), r.focus[1].to_array()], "hidden_layers": r.hidden_layers, "hidden_labels": r.hidden_labels, "components": r.components, "placements": r.placements})
             }
             Command::ExportDwg { path } => {
                 let scratch = crate::safety::TempDir::new("sketchcraft-dwgout")?;

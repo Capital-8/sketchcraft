@@ -2330,7 +2330,9 @@ fn dxf_import_layers_units_blocks_and_bulges() {
     assert!((hi.y - (2.4384 + 1.524)).abs() < 0.01, "a half circle of radius 60 in above the 96 in edge: {hi}");
     // doors: a rotated one at 200", a double-size one at 300"
     let doors = layer("Doors").0;
-    let pts: Vec<DVec3> = e.model.vertices.values().filter(|v| v.group == Some(doors)).map(|v| v.p).collect();
+    // (one component, placed twice)
+    let pts: Vec<DVec3> = e.model.world_edges().iter().filter(|x| x.tag.as_deref() == Some("Doors")).flat_map(|x| [x.a, x.b]).collect();
+    assert_eq!((r["components"].as_u64(), e.model.instances.values().filter(|i| i.parent == Some(doors)).count()), (Some(1), 2), "{r}");
     assert!(pts.iter().any(|p| (p.x - (200.0 - 36.0) * 0.0254).abs() < 1e-6 && p.y.abs() < 1e-6), "rotated 90°: the leaf points -x");
     assert!(pts.iter().any(|p| (p.x - 300.0 * 0.0254).abs() < 1e-6 && (p.y - 72.0 * 0.0254).abs() < 1e-6), "scaled 2×: a 72 in leaf");
     // the circle is a face too; the 3D face sits up high
