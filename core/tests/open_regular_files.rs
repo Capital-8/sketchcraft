@@ -115,7 +115,7 @@ fn many_big_material_files_share_one_limit() {
         std::fs::write(d.join(format!("m{i}.mtl")), format!("{filler}newmtl colour{i}\nKd 1 0 0\n")).unwrap();
         obj.push_str(&format!("mtllib m{i}.mtl\n"));
     }
-    obj.push_str("v 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl colour0\nf 1 2 3\nusemtl colour4\nf 1 3 2\n");
+    obj.push_str("v 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl colour0\nf 1 2 3\nusemtl colour1\nf 1 2 3\nusemtl colour4\nf 1 3 2\n");
     std::fs::write(d.join("m.obj"), obj).unwrap();
     let mut e = sketchcraft::Engine::new();
     let r = e.exec_json(&serde_json::json!({"cmd": "import_obj", "path": d.join("m.obj").to_str().unwrap()}).to_string());
