@@ -92,6 +92,7 @@ const SUITES = [
   ['closed-component-hint', 'tools/ui-tests/closed-component-hint.mjs', 300],
   ['torus', 'tools/ui-tests/torus.mjs', 300],
   ['face-dimensions', 'tools/ui-tests/face-dimensions.mjs', 300],
+  ['flat-text', 'tools/ui-tests/flat-text.mjs', 240],
   ['flipbook', 'tools/ui-tests/flipbook.mjs', 300],
   ['web-page', 'tools/ui-tests/web-page.mjs', 300],
   ['strip-steady', 'tools/ui-tests/strip-steady.mjs', 120],

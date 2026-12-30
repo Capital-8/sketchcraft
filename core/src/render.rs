@@ -386,6 +386,62 @@ impl Canvas {
         }
     }
 
+    /// Text that lies in the model, in the drawings' own letters.
+    fn flat_text(&mut self, at: DVec3, text: &str, f: &crate::model::FlatText, col: [f32; 3]) {
+        use crate::draft::font;
+        let em = f.height / font::CAPITAL;
+        // too small to read: nothing, not a smudge
+        let Some((p, q)) = self.project(at).zip(self.project(at + f.up * f.height)) else { return };
+        if (p.0 - q.0).hypot(p.1 - q.1) < 3.0 * SS as f64 {
+            return;
+        }
+        let lines: Vec<&str> = text.lines().collect();
+        for (i, line) in lines.iter().enumerate() {
+            crate::deadline::poll();
+            let mut foot = f.line_start(at, i, lines.len(), font::width(line, em, false));
+            for ch in line.chars() {
+                let (face, g) = font::glyph(ch, false);
+                let rings: Option<Vec<Vec<(f64, f64)>>> =
+                    font::outline(face, g).iter().map(|r| r.iter().map(|p| self.project(foot + f.along * (p[0] * em) + f.up * (p[1] * em))).collect()).collect();
+                // (a letter that reaches behind the camera is left out)
+                if let Some(rings) = rings {
+                    self.fill2d(&rings, col);
+                }
+                foot += f.along * (font::advance_1000(face, g) * em / 1000.0);
+            }
+        }
+    }
+
+    /// Closed outlines filled on the picture, over whatever is there (non-zero winding, as fonts are drawn).
+    fn fill2d(&mut self, rings: &[Vec<(f64, f64)>], col: [f32; 3]) {
+        let ys = || rings.iter().flatten().map(|p| p.1);
+        let (y0, y1) = (ys().fold(f64::MAX, f64::min).floor().max(0.0) as usize, (ys().fold(f64::MIN, f64::max).ceil().max(0.0) as usize).min(self.h));
+        let mut hits: Vec<(f64, i32)> = vec![];
+        for y in y0..y1 {
+            let m = y as f64 + 0.5;
+            hits.clear();
+            for r in rings {
+                for (i, a) in r.iter().enumerate() {
+                    let b = r[(i + 1) % r.len()];
+                    if (a.1 <= m) != (b.1 <= m) {
+                        hits.push((a.0 + (b.0 - a.0) * (m - a.1) / (b.1 - a.1), if a.1 <= m { 1 } else { -1 }));
+                    }
+                }
+            }
+            hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut wind = 0;
+            for w in hits.windows(2) {
+                wind += w[0].1;
+                if wind != 0 {
+                    let edge = |x: f64| (x - 0.5).ceil().clamp(0.0, self.w as f64) as usize;
+                    for x in edge(w[0].0)..edge(w[1].0) {
+                        self.put(x as isize, y as isize, col);
+                    }
+                }
+            }
+        }
+    }
+
     /// Text centered on (cx, cy) with a soft label box behind it.
     fn text(&mut self, cx: f64, cy: f64, s: &str, col: [f32; 3], scale: usize) {
         use font8x8::{UnicodeFonts, BASIC_FONTS};
@@ -459,6 +515,12 @@ fn draw_annotations(cv: &mut Canvas, model: &Model) {
                 }
                 let mid = ((qa.0 + qb.0) / 2.0, (qa.1 + qb.1) / 2.0);
                 cv.text(mid.0, mid.1, &format_length(a.distance(*b), &model.units), ANNO, 2 * SS / 2 + 1);
+            }
+            Annotation::Text { at, text, leader, flat: Some(f), .. } => {
+                if let Some((l, p)) = leader.and_then(|l| Some((cv.project(l)?, cv.project(*at)?))) {
+                    cv.line2d(l, p, ANNO, 0.6 * s);
+                }
+                cv.flat_text(*at, text, f, ANNO);
             }
             Annotation::Text { at, text, leader, .. } => {
                 let Some(p) = cv.project(*at) else { continue };

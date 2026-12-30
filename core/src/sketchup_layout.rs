@@ -1105,6 +1105,7 @@ impl Importer<'_> {
             at,
             text: text.to_string(),
             leader: None,
+            flat: None,
         });
         self.stats.labels += 1;
         true

@@ -81,6 +81,7 @@ import { pictureSize } from "./picturecost";
 import { paintCommand, paintReach } from "./paintmods";
 import { DEFAULT_VPAINT, effectiveRadius, extendStroke, ringPoints, sceneDiagonal, stepRadius, strokeCommand } from "./vertexpaint";
 import type { ToolView } from "./pluginhost";
+import { FlatLabels } from "./viewport/flattext";
 import type { Tool, BuildSettings, FaceStyle, Backdrop, Styles, Cam, ViewportApi, PickOne, PluginPoint, Props, Op, LabelSpec, Last, WallPlan, RoomPreview, RoomRow, TPaintRun } from "./viewport/types";
 import { stairRailingFields } from "./assemblies";
 import { newWheelMemory, wheelKind } from "./viewport/wheel";
@@ -153,6 +154,7 @@ export default function Viewport(props: Props) {
   const styles = liveStyles(props.styles);
   const host = useRef<HTMLDivElement>(null);
   const labelLayer = useRef<HTMLDivElement>(null);
+  const flatLabels = useRef<FlatLabels | null>(null);
   /** how a selection looks, the person's choice (#513); a change redraws the overlay */
   const selLook = useRef(loadSelectionStyle());
   useEffect(() => {
@@ -779,6 +781,7 @@ export default function Viewport(props: Props) {
       unwatchGlide();
       controls.dispose();
       t.current?.inst?.dispose();
+      flatLabels.current?.dispose();
       releaseLandscape(t.current?.landscape);
       // the AO chain draws with this renderer: it goes with it (kept, the next view drew AO into a dead canvas)
       ao.current?.composer.dispose();
@@ -1015,7 +1018,8 @@ export default function Viewport(props: Props) {
     return s.annotations.filter(noteShown).flatMap((an) =>
       an.kind === "dimension"
         ? [{ key: `a${an.id}`, id: an.id, dim: true, p: V(an.a).add(V(an.b)).multiplyScalar(0.5).add(V(an.offset)), text: fmt(V(an.a).distanceTo(V(an.b))) }]
-        : an.kind === "text"
+        : // text that lies in the model is drawn there; with the Text tool it has its label too, to read it whole or delete it
+          an.kind === "text" && (!an.flat || live.current.tool === "text")
           ? [{ key: `a${an.id}`, id: an.id, p: V(an.at), text: an.text }]
           : [] // door swings are drawn, not labeled
     );
@@ -1152,6 +1156,14 @@ export default function Viewport(props: Props) {
       line.computeLineDistances();
       T.model.add(line);
     }
+  }
+
+  /** Labels that lie in the model at their own size (CAD text). */
+  function addFlatText(T: NonNullable<typeof t.current>, s: Scene, clip: THREE.Plane[]) {
+    const labels = s.annotations.filter(noteShown).flatMap((an) => (an.kind === "text" && an.flat ? [{ at: an.at, text: an.text, flat: an.flat }] : []));
+    const ink = new THREE.Color((live.current.styles.background ?? "default") === "default" ? 0x33384d : BACKGROUNDS[live.current.styles.background!].line);
+    flatLabels.current ??= new FlatLabels();
+    for (const m of flatLabels.current.build(labels, `#${ink.getHexString()}`, clip)) T.model.add(m);
   }
 
   /** Dimensions and text leaders, always on top. */
@@ -1652,6 +1664,7 @@ export default function Viewport(props: Props) {
   function modelTail(T: NonNullable<typeof t.current>, s: Scene, pick: THREE.Mesh, clip: THREE.Plane[]) {
     addGuides(T, s);
     addAnnotationLines(T, s);
+    addFlatText(T, s, clip);
     st.current.labels = [...annotationSpecs(), ...roomSpecs()];
     syncLabels();
     T.pickMesh = pick;
@@ -1826,6 +1839,15 @@ export default function Viewport(props: Props) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.presence?.remotes]);
+
+  // the Text tool shows a label on each piece of flat text too (see annotationSpecs)
+  const textTool = tool === "text";
+  useEffect(() => {
+    if (!t.current || !live.current.scene?.annotations.some((a) => a.kind === "text" && a.flat)) return;
+    st.current.labels = [...annotationSpecs(), ...roomSpecs()];
+    syncLabels();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [textTool]);
 
   // Room mode: the rooms' labels follow the model (a pulled wall changes an area), and the walls can be shown low
   useEffect(() => {

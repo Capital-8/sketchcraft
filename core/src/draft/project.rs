@@ -279,6 +279,27 @@ fn annotations(cv: &mut Cv, m: &Model, pens: &Pens, floor: f64, units: &str, to:
     let on_floor = |pz: f64| pz > floor - 0.05 && pz < floor + 1.0;
     for a in &m.annotations {
         match a {
+            // text that lies on the floor: at its own size and angle, as it was drawn
+            crate::model::Annotation::Text { at, text, leader, flat: Some(f), .. } if on_floor(at.z) && f.along.cross(f.up).z > 0.9 => {
+                let (px, py) = to(at.x, at.y);
+                if let Some(l) = leader {
+                    cv.line((px, py), to(l.x, l.y), &pens.ink(pens.thin));
+                }
+                let top = *at + f.up * f.height;
+                let (tx, ty) = to(top.x, top.y);
+                let size = (tx - px).hypot(ty - py) / super::font::CAPITAL;
+                if size < 0.5 {
+                    continue; // a speck at this scale
+                }
+                let ahead = *at + f.along;
+                let (ax, ay) = to(ahead.x, ahead.y);
+                let lines: Vec<&str> = text.lines().collect();
+                for (i, line) in lines.iter().enumerate() {
+                    let start = f.line_start(*at, i, lines.len(), super::font::width(line, f.height / super::font::CAPITAL, false));
+                    let (x, y) = to(start.x, start.y);
+                    cv.text(x, y, line, size, false, ink, (ay - py).atan2(ax - px));
+                }
+            }
             crate::model::Annotation::Text { at, text, leader, .. } if on_floor(at.z) => {
                 // centered, line by line
                 let lines: Vec<&str> = text.lines().collect();
