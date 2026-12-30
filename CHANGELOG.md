@@ -8,6 +8,9 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ### Added
 - **A new supporter in About**: Evan Witek. Thank you!
+- **OBJ files come in with their pictures.** Textures land where the file puts them, and see-through, roughness, metalness, glow
+  and normal maps come along. Keep the `.mtl` file and the pictures beside the OBJ; SketchCraft tells you about any it can't
+  find. Two files that use one name for different materials now keep both. (Refs #851)
 
 ### Security
 - **The plugin library and the Warehouse must be signed.** SketchCraft now refuses their lists unless they carry the project's
