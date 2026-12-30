@@ -2503,7 +2503,7 @@ fn dxf_plan_t_junctions_labels_dimensions_and_raise_walls() {
     assert_eq!(r["labels"], 1, "{r}");
     assert_eq!(r["dimensions"], 1, "{r}");
     use sketchcraft::model::Annotation;
-    assert!(e.model.annotations.iter().any(|a| matches!(a, Annotation::Text { text, .. } if text == "Kitchen Area 12\u{b0}")), "{:?}", e.model.annotations);
+    assert!(e.model.annotations.iter().any(|a| matches!(a, Annotation::Text { text, .. } if text == "Kitchen\nArea 12\u{b0}")), "{:?}", e.model.annotations);
     assert!(e.model.annotations.iter().any(|a| matches!(a, Annotation::Dimension { a, b, offset, .. } if (a.distance(*b) - 6.4).abs() < 1e-9 && (offset.y + 0.5).abs() < 1e-9)));
     let f = &r["focus"];
     assert!(f[0][0].as_f64().unwrap() < 0.5 && f[1][0].as_f64().unwrap() > 5.9, "{f}");

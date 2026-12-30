@@ -386,6 +386,58 @@ impl Canvas {
         }
     }
 
+    /// Text that lies in the model: each dot of the letters is a small square in the text's plane.
+    fn flat_text(&mut self, at: DVec3, text: &str, f: &crate::model::FlatText, col: [f32; 3]) {
+        use font8x8::{UnicodeFonts, BASIC_FONTS};
+        // a capital is 7 dots high; the dots are a little narrow, for the proportions of CAD lettering
+        let (dx, dy) = (f.along * f.height * 0.11, f.up * f.height / 7.0);
+        let far = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).hypot(a.1 - b.1);
+        // too small to read: nothing, not a smudge
+        let Some((p, q)) = self.project(at).zip(self.project(at + f.up * f.height)) else { return };
+        if far(p, q) < 3.0 * SS as f64 {
+            return;
+        }
+        let lines: Vec<&str> = text.lines().collect();
+        for (i, line) in lines.iter().enumerate() {
+            crate::deadline::poll();
+            let n = line.chars().count();
+            let start = f.line_start(at, i, lines.len(), dx.length() * 8.0 * n as f64);
+            for (k, ch) in line.chars().enumerate() {
+                let Some(glyph) = BASIC_FONTS.get(ch) else { continue };
+                let foot = start + dx * (k * 8) as f64;
+                for (row, bits) in glyph.iter().enumerate() {
+                    for c in (0..8).filter(|c| bits >> c & 1 == 1) {
+                        let o = foot + dx * c as f64 + dy * (6.0 - row as f64);
+                        let corners = [o, o + dx, o + dx + dy, o + dy].map(|p| self.project(p));
+                        if let [Some(a), Some(b), Some(c), Some(d)] = corners {
+                            self.fill2d([a, b, c, d], col);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A four-sided shape filled on the picture, over whatever is there.
+    fn fill2d(&mut self, q: [(f64, f64); 4], col: [f32; 3]) {
+        let span = |v: [f64; 4], max: usize| (v.iter().copied().fold(f64::MAX, f64::min).floor().max(0.0) as usize, (v.iter().copied().fold(f64::MIN, f64::max).ceil().max(0.0) as usize).min(max));
+        let (x0, x1) = span(q.map(|p| p.0), self.w);
+        let (y0, y1) = span(q.map(|p| p.1), self.h);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let p = (x as f64 + 0.5, y as f64 + 0.5);
+                let side = |i: usize| {
+                    let (a, b) = (q[i], q[(i + 1) % 4]);
+                    (b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0)
+                };
+                let s = [side(0), side(1), side(2), side(3)];
+                if s.iter().all(|v| *v >= 0.0) || s.iter().all(|v| *v <= 0.0) {
+                    self.put(x as isize, y as isize, col);
+                }
+            }
+        }
+    }
+
     /// Text centered on (cx, cy) with a soft label box behind it.
     fn text(&mut self, cx: f64, cy: f64, s: &str, col: [f32; 3], scale: usize) {
         use font8x8::{UnicodeFonts, BASIC_FONTS};
@@ -459,6 +511,12 @@ fn draw_annotations(cv: &mut Canvas, model: &Model) {
                 }
                 let mid = ((qa.0 + qb.0) / 2.0, (qa.1 + qb.1) / 2.0);
                 cv.text(mid.0, mid.1, &format_length(a.distance(*b), &model.units), ANNO, 2 * SS / 2 + 1);
+            }
+            Annotation::Text { at, text, leader, flat: Some(f), .. } => {
+                if let Some((l, p)) = leader.and_then(|l| Some((cv.project(l)?, cv.project(*at)?))) {
+                    cv.line2d(l, p, ANNO, 0.6 * s);
+                }
+                cv.flat_text(*at, text, f, ANNO);
             }
             Annotation::Text { at, text, leader, .. } => {
                 let Some(p) = cv.project(*at) else { continue };

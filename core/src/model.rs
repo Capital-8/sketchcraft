@@ -366,10 +366,61 @@ pub enum Annotation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         over: Option<f64>,
     },
-    Text { id: Id, at: DVec3, text: String, #[serde(default)] leader: Option<DVec3> },
+    Text {
+        id: Id,
+        at: DVec3,
+        text: String,
+        #[serde(default)]
+        leader: Option<DVec3>,
+        /// Text that lies in the model at a size of its own (CAD text, #851). None (every label before this) always faces
+        /// the camera at one size on the screen.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flat: Option<Box<FlatText>>,
+    },
     /// A door's swing on plan: the leaf turns about `hinge` from closed
     /// (reaching `from`, across the opening) to open (reaching `to`).
     Swing { id: Id, hinge: DVec3, from: DVec3, to: DVec3 },
+}
+
+/// How a label lies in the model: in the plane of `along` and `up`, both of length 1 and square to each other.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FlatText {
+    /// the height of its capital letters, in metres
+    pub height: f64,
+    /// the direction it reads in
+    pub along: DVec3,
+    /// from the feet of the letters to their tops
+    pub up: DVec3,
+    /// where the label's point sits in the text: across (0 its left end, 1 its right) and up (0 the last line's feet, 1
+    /// the first line's tops)
+    #[serde(default)]
+    pub align: [f64; 2],
+}
+
+/// From one line of a flat label to the next, in letter heights (CAD's single spacing).
+pub const LINE_STEP: f64 = 5.0 / 3.0;
+
+impl FlatText {
+    /// Flat text from two directions of any length, `up` made square to `along`. None when they don't make a plane or
+    /// the height isn't a size.
+    pub fn new(height: f64, along: DVec3, up: DVec3, align: [f64; 2]) -> Option<FlatText> {
+        let along = along.try_normalize()?;
+        let up = (up - along * up.dot(along)).try_normalize()?;
+        let f = FlatText { height, along, up, align };
+        f.is_sane().then_some(f)
+    }
+
+    pub fn is_sane(&self) -> bool {
+        let unit = |v: DVec3| (v.length() - 1.0).abs() < 1e-3;
+        (1e-5..=1e4).contains(&self.height) && unit(self.along) && unit(self.up) && self.along.dot(self.up).abs() < 1e-3 && self.align.iter().all(|a| (0.0..=1.0).contains(a))
+    }
+
+    /// Where line `i` of `n` starts (the left end of its feet), when it is `width` metres long and the label is at `at`.
+    pub fn line_start(&self, at: DVec3, i: usize, n: usize, width: f64) -> DVec3 {
+        let below = n.saturating_sub(i + 1) as f64 * LINE_STEP;
+        let tall = 1.0 + n.saturating_sub(1) as f64 * LINE_STEP;
+        at - self.along * (self.align[0] * width) + self.up * (self.height * (below - self.align[1] * tall))
+    }
 }
 
 fn both_free(a: &[Option<crate::drafting::Anchor>; 2]) -> bool {
@@ -1331,8 +1382,11 @@ impl Model {
                         *o *= k;
                     }
                 }
-                Annotation::Text { at, leader, .. } => {
+                Annotation::Text { at, leader, flat, .. } => {
                     *at *= k;
+                    if let Some(f) = flat {
+                        f.height *= k;
+                    }
                     if let Some(l) = leader {
                         *l *= k;
                     }
@@ -4292,7 +4346,7 @@ impl Model {
         for a in &self.annotations {
             let ok = match a {
                 Annotation::Dimension { a, b, offset, plane, gap, over, .. } => sane3(*a) && sane3(*b) && sane3(*offset) && plane.map_or(true, sane3) && [gap, over].iter().all(|v| v.map_or(true, |x| x.is_finite() && (0.0..=1e4).contains(&x))),
-                Annotation::Text { at, leader, .. } => sane3(*at) && leader.is_none_or(sane3),
+                Annotation::Text { at, leader, flat, .. } => sane3(*at) && leader.is_none_or(sane3) && flat.as_ref().is_none_or(|f| f.is_sane()),
                 Annotation::Swing { hinge, from, to, .. } => sane3(*hinge) && sane3(*from) && sane3(*to),
             };
             if !ok {
@@ -4528,7 +4582,7 @@ impl Model {
         let mats: usize = self.materials.iter().map(|(k, m)| jl(k) + 200 + m.texture.as_ref().map_or(0, |t| jl(&t.data) + 200) + m.maps.as_ref().map_or(0, |k| [&k.roughness, &k.metalness, &k.normal].into_iter().flatten().map(|d| jl(d) + 20).sum::<usize>())).sum();
         let clouds: usize = self.clouds.values().map(|c| jl(&c.name) + 128 + (4 * c.points.len() + c.colors.len()) * 4 / 3 + 8).sum();
         let views: usize = self.views.iter().map(|v| 320 + jl(&v.name) + v.photo.as_ref().map_or(0, |p| jl(p)) + v.style.as_ref().map_or(0, jsz) + v.tags.as_ref().map_or(0, |t| t.keys().map(|k| jl(k) + 12).sum()) + v.hidden.as_ref().map_or(0, |h| 12 * h.len()) + v.only.as_ref().map_or(0, |o| 12 * o.len()) + v.sun.as_ref().map_or(0, |w| jl(&w.date) + jl(&w.time) + 30) + v.active_tag.as_ref().map_or(0, |t| jl(t) + 20) + if v.axes.is_some() { 120 } else { 0 }).sum();
-        let anns: usize = self.annotations.iter().map(|a| 260 + if let Annotation::Text { text, .. } = a { jl(text) } else { 0 }).sum();
+        let anns: usize = self.annotations.iter().map(|a| 260 + if let Annotation::Text { text, flat, .. } = a { jl(text) + if flat.is_some() { 220 } else { 0 } } else { 0 }).sum();
         let groups: usize = self.groups.values().map(|g| 110 + jl(&g.name) + g.tag.as_ref().map_or(0, |t| jl(t)) + g.kept.as_ref().map_or(0, |k| k.size_estimate())).sum();
         let insts: usize = self.instances.values().map(|i| 420 + jl(&i.name) + i.tag.as_ref().map_or(0, |t| jl(t)) + attr_json(&i.attrs)).sum();
         let defs: usize = self.definitions.values().map(|d| 160 + jl(&d.name) + d.source.as_ref().map_or(0, |t| jl(t)) + attr_json(&d.attrs) + d.model.size_estimate()).sum();

@@ -645,8 +645,10 @@ pub enum Command {
         id: Id, #[serde(default)] offset: Option<f64>, #[serde(default)] plane: Option<String>, #[serde(default)] normal: Option<[f64; 3]>,
         #[serde(default)] gap: Option<f64>, #[serde(default)] over: Option<f64>, #[serde(default)] reset_ext: bool,
     },
-    /// A text label at `at`, with an optional leader line to `leader`.
-    Text { at: [f64; 3], text: String, #[serde(default)] leader: Option<[f64; 3]> },
+    /// A text label at `at`, with an optional leader line to `leader`. It faces the camera at one size on the screen; with
+    /// `height` (metres, of its capital letters) it lies flat on the ground plane at that size instead, turned `angle`
+    /// degrees, its first letter's foot at `at`.
+    Text { at: [f64; 3], text: String, #[serde(default)] leader: Option<[f64; 3]>, #[serde(default)] height: Option<f64>, #[serde(default)] angle: f64 },
     /// Save a camera as a named view.
     /// `photo`: a picture seen from this camera (data:image URL), as Match Photo makes
     /// Tag visibility and what's hidden are remembered with it; `style` (the

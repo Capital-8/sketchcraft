@@ -136,9 +136,12 @@ export interface SavedView {
   only?: number[];
 }
 
+/** How a label lies in the model (core `FlatText`): letter height in metres, its two directions, where its point sits in it. */
+export type FlatText = { height: number; along: Vec3; up: Vec3; align?: [number, number] };
+
 export type Annotation =
   | { kind: "dimension"; id: number; a: Vec3; b: Vec3; offset: Vec3; /** the plane's normal, when it has one (#445) */ plane?: Vec3; /** extension lines: stop this far short of the points, run this far past the line (metres) */ gap?: number; over?: number }
-  | { kind: "text"; id: number; at: Vec3; text: string; leader: Vec3 | null }
+  | { kind: "text"; id: number; at: Vec3; text: string; leader: Vec3 | null; flat?: FlatText }
   | { kind: "swing"; id: number; hinge: Vec3; from: Vec3; to: Vec3 };
 
 export interface MaterialInfo {

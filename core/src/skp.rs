@@ -2253,7 +2253,7 @@ fn import_parsed(m: &mut Model, mut file: SkpFile, at: DVec3, name: &str) -> Res
                 let (tip, words_at) = (to_world(p), to_world(p + t.leader));
                 if tip.is_finite() && words_at.is_finite() && !words.trim().is_empty() {
                     let id = m.new_id();
-                    m.annotations.push(Annotation::Text { id, at: words_at, text: words, leader: (t.leader.length() > 1e-9).then_some(tip) });
+                    m.annotations.push(Annotation::Text { id, at: words_at, text: words, leader: (t.leader.length() > 1e-9).then_some(tip), flat: None });
                     summary.labels += 1;
                     continue;
                 }
@@ -2305,7 +2305,7 @@ fn import_parsed(m: &mut Model, mut file: SkpFile, at: DVec3, name: &str) -> Res
             summary.dimensions += 1;
             if !dim.text.is_empty() {
                 let id = m.new_id();
-                m.annotations.push(Annotation::Text { id, at: (a + b) * 0.5 + off, text: dim.text.clone(), leader: None });
+                m.annotations.push(Annotation::Text { id, at: (a + b) * 0.5 + off, text: dim.text.clone(), leader: None, flat: None });
                 summary.labels += 1;
             }
         }
@@ -2351,7 +2351,7 @@ fn import_parsed(m: &mut Model, mut file: SkpFile, at: DVec3, name: &str) -> Res
         let (lo, hi) = m.world_bounds().unwrap_or((at, at));
         for (i, words) in screen_notes.into_iter().enumerate() {
             let id = m.new_id();
-            m.annotations.push(Annotation::Text { id, at: DVec3::new(lo.x, hi.y, hi.z + 0.3 + 0.3 * i as f64), text: words, leader: None });
+            m.annotations.push(Annotation::Text { id, at: DVec3::new(lo.x, hi.y, hi.z + 0.3 + 0.3 * i as f64), text: words, leader: None, flat: None });
             summary.labels += 1;
         }
     }

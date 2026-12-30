@@ -179,9 +179,17 @@ impl Engine {
                 }
                 json!({"dimension": id, "offset": round(cur.length()), "plane": cur_plane.map(|n| [round(n.x), round(n.y), round(n.z)])})
             }
-            Command::Text { at, text, leader } => {
+            Command::Text { at, text, leader, height, angle } => {
+                let flat = match height {
+                    Some(h) => {
+                        let (sin, cos) = angle.to_radians().sin_cos();
+                        let flat = crate::model::FlatText::new(h, glam::DVec3::new(cos, sin, 0.0), glam::DVec3::new(-sin, cos, 0.0), [0.0, 0.0]);
+                        Some(Box::new(flat.ok_or_else(|| anyhow::anyhow!("a text height must be between 0.00001 and 10000 metres"))?))
+                    }
+                    None => None,
+                };
                 let id = m.new_id();
-                m.annotations.push(crate::model::Annotation::Text { id, at: v3(at), text, leader: leader.map(v3) });
+                m.annotations.push(crate::model::Annotation::Text { id, at: v3(at), text, leader: leader.map(v3), flat });
                 json!({"text": id})
             }
             Command::Units { units } => {

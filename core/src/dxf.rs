@@ -120,8 +120,8 @@ enum Shape {
     Loop(Vec<DVec3>),
     /// a 3D face
     Face(Vec<DVec3>),
-    /// a text label
-    Text(DVec3, String),
+    /// a text label, and how it lies in the drawing
+    Text(DVec3, String, Option<Box<crate::model::FlatText>>),
     /// a linear dimension: measured points and the offset to its line
     Dim(DVec3, DVec3, DVec3),
     /// a filled region: its boundary loops (outlines and islands)
@@ -390,7 +390,7 @@ fn hatch_loops(e: &Ent, tol: f64) -> Option<Vec<Vec<DVec3>>> {
     Some(loops)
 }
 
-/// Plain text from DXF TEXT/MTEXT: formatting codes out, specials in.
+/// Plain text from DXF TEXT/MTEXT: formatting codes out, specials in; its lines are kept, each with single spaces.
 fn plain_text(raw: &str) -> String {
     let mut out = String::new();
     let mut it = raw.chars().peekable();
@@ -398,7 +398,8 @@ fn plain_text(raw: &str) -> String {
         crate::deadline::poll();
         match c {
             '\\' => match it.next() {
-                Some('P') | Some('p') | Some('~') | Some('X') => out.push(' '),
+                Some('P' | 'X') => out.push('\n'),
+                Some('~') => out.push(' '),
                 Some(c @ ('\\' | '{' | '}')) => out.push(c),
                 Some('L' | 'l' | 'O' | 'o' | 'K' | 'k') => {}
                 Some('U') if it.peek() == Some(&'+') => {
@@ -442,7 +443,73 @@ fn plain_text(raw: &str) -> String {
             c => out.push(c),
         }
     }
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+    let lines: Vec<String> = out.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+    lines.join("\n").trim().to_string()
+}
+
+/// Break a paragraph's lines at spaces so that none is wider than `width` letter heights (MTEXT's own box).
+fn wrapped(text: &str, width: f64) -> String {
+    use crate::draft::font;
+    let long = |s: &str| font::width(s, 1.0 / font::CAPITAL, false) > width;
+    let mut out: Vec<String> = vec![];
+    for line in text.lines() {
+        let mut now = String::new();
+        for word in line.split(' ') {
+            crate::deadline::poll();
+            let with = if now.is_empty() { word.to_string() } else { format!("{now} {word}") };
+            if !now.is_empty() && long(&with) {
+                out.push(std::mem::replace(&mut now, word.to_string()));
+            } else {
+                now = with;
+            }
+        }
+        out.push(now);
+    }
+    out.join("\n")
+}
+
+/// The longest text one label keeps, in characters.
+const MAX_NOTE: usize = 2_000;
+
+/// How a TEXT, ATTRIB or MTEXT lies: its size, its direction and where its point sits in it, after `t` (the block's
+/// place) and `o` (the entity's own axes).
+fn text_lie(e: &Ent, t: DMat4, o: DMat4) -> Option<Box<crate::model::FlatText>> {
+    let height = e.f(40).filter(|h| *h > 0.0)?;
+    let (along, up, mut align) = if e.kind == "MTEXT" {
+        let normal = o.transform_vector3(DVec3::Z);
+        // its direction, or its angle: whichever the file has
+        let along = if e.f(11).is_some() {
+            e.p(11)
+        } else {
+            let (sin, cos) = e.f(50).unwrap_or(0.0).to_radians().sin_cos();
+            o.transform_vector3(DVec3::new(cos, sin, 0.0))
+        };
+        let along = along.try_normalize()?;
+        // 1 to 9: top left, top middle, top right, middle left ...
+        let k = (e.i(71).clamp(1, 9) - 1) as usize;
+        (along, normal.cross(along), [(k % 3) as f64 / 2.0, 1.0 - (k / 3) as f64 / 2.0])
+    } else {
+        let across = e.i(72);
+        // 3 and 5 fit the text between its two points
+        let dir = if matches!(across, 3 | 5) && e.f(11).is_some() { e.p(11) - e.p(10) } else { DVec3::ZERO };
+        let dir = dir.try_normalize().unwrap_or_else(|| {
+            let (sin, cos) = e.f(50).unwrap_or(0.0).to_radians().sin_cos();
+            DVec3::new(cos, sin, 0.0)
+        });
+        let up = e.i(if e.kind == "ATTRIB" { 74 } else { 73 });
+        let align = match (across, up) {
+            (4, _) => [0.5, 0.5],
+            (a, u) => [[0.0, 0.5, 1.0].get(a as usize).copied().unwrap_or(0.0), if u == 2 { 0.5 } else if u == 3 { 1.0 } else { 0.0 }],
+        };
+        (o.transform_vector3(dir), o.transform_vector3(DVec3::Z.cross(dir)), align)
+    };
+    let (mut along, up) = (t.transform_vector3(along), t.transform_vector3(up * height));
+    // in a mirrored block the letters still read the right way round
+    if along.cross(up).z < 0.0 {
+        along = -along;
+        align[0] = 1.0 - align[0];
+    }
+    crate::model::FlatText::new(up.length(), along, up, align).map(Box::new)
 }
 
 #[derive(Clone, Debug)]
@@ -1032,9 +1099,15 @@ fn shapes(e: &Ent, blocks: &Blocks, t: DMat4, layer: &str, depth: usize, out: &m
             // TEXT: aligned text is placed by its second point; MTEXT is in world coordinates
             let up = e.i(if e.kind == "ATTRIB" { 74 } else { 73 });
             let aligned = e.kind != "MTEXT" && (e.i(72) != 0 || up != 0) && e.f(11).is_some();
-            let at = if aligned { e.p(11) } else { e.p(10) };
+            // (text fitted between two points starts at the first)
+            let at = if aligned && !(matches!(e.i(72), 3 | 5) && up == 0) { e.p(11) } else { e.p(10) };
             let at = xf(vec![at], if e.kind == "MTEXT" { DMat4::IDENTITY } else { o })[0];
-            out.push((lay, Shape::Text(at, text.chars().take(200).collect())));
+            let lie = text_lie(e, t, o);
+            let mut text: String = text.chars().take(MAX_NOTE).collect();
+            if let Some((w, h)) = e.f(41).zip(e.f(40)).filter(|(w, h)| e.kind == "MTEXT" && *w > 0.0 && *h > 0.0) {
+                text = wrapped(&text, w / h);
+            }
+            out.push((lay, Shape::Text(at, text, lie)));
         }
         "DIMENSION" => {
             // linear dimensions (rotated/horizontal/vertical, and aligned), from their definition points
@@ -1047,7 +1120,7 @@ fn shapes(e: &Ent, blocks: &Blocks, t: DMat4, layer: &str, depth: usize, out: &m
                 DVec3::new(r.cos(), r.sin(), 0.0)
             } else {
                 // angles, radii, diameters: a label at the text, leading to what's measured
-                let user = e.s(1).map(plain_text).filter(|t| !t.is_empty() && t != "<>");
+                let user = e.s(1).map(|t| plain_text(t).replace('\n', " ")).filter(|t| !t.is_empty() && t != "<>");
                 let at = xf(vec![e.p(11)], DMat4::IDENTITY)[0];
                 let w = |pts: Vec<DVec3>| xf(pts, DMat4::IDENTITY);
                 let m = match kind {
@@ -1329,9 +1402,9 @@ fn import_inner(m: &mut Model, ps: Vec<(i32, String)>, name: &str, units: Option
         match s {
             // labels and dimensions can't be tagged, so one on a hidden layer is left out rather than shown
             Shape::Text(..) | Shape::Dim(..) | Shape::Measure { .. } if hidden.contains(&l) => hidden_labels += 1,
-            Shape::Text(at, text) => {
+            Shape::Text(at, text, flat) => {
                 let id = m.new_id();
-                m.annotations.push(crate::model::Annotation::Text { id, at, text, leader: None });
+                m.annotations.push(crate::model::Annotation::Text { id, at, text, leader: None, flat });
                 labels += 1;
             }
             Shape::Dim(a, b, offset) => {
@@ -1352,7 +1425,7 @@ fn import_inner(m: &mut Model, ps: Vec<(i32, String)>, name: &str, units: Option
                     Measured::Angle(a) => format!("{a:.1}\u{b0}").replace(".0\u{b0}", "\u{b0}"),
                 });
                 let id = m.new_id();
-                m.annotations.push(crate::model::Annotation::Text { id, at, text, leader: Some(leader) });
+                m.annotations.push(crate::model::Annotation::Text { id, at, text, leader: Some(leader), flat: None });
                 dimensions += 1;
             }
             s if in_part => {

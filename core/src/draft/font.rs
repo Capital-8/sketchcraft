@@ -21,6 +21,9 @@ enum Weight {
     Any,
 }
 
+/// How tall a capital letter is, for a text size of 1 (Inter's: the drawings' own face).
+pub const CAPITAL: f64 = 0.727;
+
 /// How many bundled faces there are (faces are indexed `0..NFACES`).
 pub const NFACES: usize = 19;
 

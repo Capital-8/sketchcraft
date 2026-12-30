@@ -19,6 +19,8 @@ What changed in each SketchCraft release, newest first. The format follows
   come along, and binary DXF files open too. (Refs #851)
 - **CAD blocks become components.** A door or a chair placed 40 times in a DXF or DWG file is now one component placed 40 times:
   edit one and they all change. Walls and whole floor plans still come in as loose lines. (Refs #851)
+- **CAD text keeps its size, angle and lines.** Room names and notes from DXF and DWG files lie on the plan the way they were drawn, in
+  the 3D view, in pictures and on plan sheets, instead of all showing at one size. (Refs #851)
 
 ### Security
 - **The plugin library and the Warehouse must be signed.** SketchCraft now refuses their lists unless they carry the project's
