@@ -210,6 +210,10 @@ at the top of the Render window, shows your model there from the view you are in
 - **Looking for a picture you made?** **File › Pictures from RenderCraft…** lists the pictures and films you saved there of
   the model that is open, the newest first. Click one to see it in its folder. Save the model before you open it in
   RenderCraft: one without a file has no list. If you move or rename the model's file, its list starts again.
+- **Like a material better in RenderCraft?** Choose **Edit › Send materials to SketchCraft…** there. SketchCraft shows
+  each color, roughness, metalness, glass and glow that would change, and makes the changes only when you choose
+  **Make these changes**. One Undo takes them all back. Water, a name you gave a material there, and the color of a
+  material with a picture stay in RenderCraft. Close a component you're editing first: the changes are for the whole model.
 - **It's somewhere else?** Set `SKETCHCRAFT_RENDERCRAFT` to the full path of the program.
 - It works on a Mac, Windows or Linux computer, not on a phone or in the browser.
 

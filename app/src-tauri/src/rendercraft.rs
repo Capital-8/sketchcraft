@@ -9,6 +9,11 @@
 //! and RenderCraft adds each picture and film it saves of it to `pictures.json`. File > Pictures from RenderCraft shows the
 //! ones of the model that is open. They stay where the person saved them, and only files on that list are read.
 //!
+//! Materials sent back (rendercraft#117): when the person asks RenderCraft to, it writes `materials.json` beside the copy:
+//! what was changed there, in this app's own words and numbers. `offered` compares it with the model that is open and says
+//! what would change; the page shows that and makes the changes as one step that can be undone, only after a yes. The
+//! model's file is changed the way any edit changes it: when the person saves.
+//!
 //! Getting it: only after the person said yes. The latest release is looked up at GitHub's fixed address, the file
 //! must come from that project's own releases, its SHA-256 must be the one GitHub worked out, and it must be signed by
 //! RenderCraft's maker, or it isn't used.
@@ -167,6 +172,120 @@ pub fn small(copy: &Path, path: &str) -> Result<String, String> {
     let mut out = std::io::Cursor::new(vec![]);
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82).encode_image(&small).map_err(|x| e(&x))?;
     Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(out.into_inner())))
+}
+
+const SENT: &str = "materials.json";
+const BIGGEST_SENT: u64 = 1 << 20;
+/// More than a model has, or RenderCraft's list isn't one.
+const MOST_SENT: usize = 5000;
+
+#[derive(serde::Deserialize)]
+struct Sending {
+    model: String,
+    /// ms since 1970
+    at: u64,
+    materials: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+/// One material as RenderCraft would have it. A value that makes no sense is left out, the others still count.
+#[derive(Default)]
+struct Wanted {
+    color: Option<[f32; 3]>,
+    roughness: Option<f32>,
+    metalness: Option<f32>,
+    glass: Option<bool>,
+    emission: Option<f32>,
+}
+
+impl Wanted {
+    fn of(v: &serde_json::Value) -> Wanted {
+        let num = |k: &str, most: f32| v[k].as_f64().map(|x| x as f32).filter(|x| x.is_finite() && (0.0..=most).contains(x));
+        let color = v["color"].as_array().filter(|c| c.len() == 3).and_then(|c| {
+            let c: Vec<f32> = c.iter().filter_map(|x| x.as_f64().map(|x| x as f32)).filter(|x| x.is_finite() && (0.0..=1.0).contains(x)).collect();
+            <[f32; 3]>::try_from(c).ok()
+        });
+        Wanted { color, roughness: num("roughness", 1.0), metalness: num("metalness", 1.0), glass: v["glass"].as_bool(), emission: num("emission", 100.0) }
+    }
+}
+
+/// One thing about one material that would change: `was` is null where the model says nothing (it's then worked out).
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct Change {
+    pub name: String,
+    /// color, roughness, metalness, glass or emission: the word for it in the `material` command too
+    pub what: &'static str,
+    pub was: serde_json::Value,
+    pub to: serde_json::Value,
+}
+
+/// A material that was sent and why nothing of it would change.
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct Skipped {
+    pub name: String,
+    /// missing: there's no such material in the model; lamp: it's a lamp, set up here; picture: its color comes from its picture
+    pub why: &'static str,
+}
+
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct Offered {
+    /// which list it was, to be let go of once it's answered
+    pub at: u64,
+    pub changes: Vec<Change>,
+    pub skipped: Vec<Skipped>,
+}
+
+fn sending(copy: &Path) -> Option<Sending> {
+    let at = copy.with_file_name(SENT);
+    if !std::fs::metadata(&at).is_ok_and(|m| m.is_file() && m.len() <= BIGGEST_SENT) {
+        return None;
+    }
+    serde_json::from_slice::<Sending>(&std::fs::read(&at).ok()?).ok().filter(|s| s.materials.len() <= MOST_SENT)
+}
+
+/// What RenderCraft sent for `file`, as it would change `materials` (the model's own, not a component's). None when nothing
+/// was sent, or it was for another model.
+pub fn offered(copy: &Path, file: &str, materials: &std::collections::BTreeMap<String, sketchcraft::model::Material>) -> Option<Offered> {
+    use serde_json::json;
+    let sent = sending(copy).filter(|s| s.model == file)?;
+    let (mut changes, mut skipped) = (vec![], vec![]);
+    let near = |a: f32, b: f32, by: f32| (a - b).abs() < by;
+    for (name, v) in &sent.materials {
+        let Some(m) = materials.get(name) else {
+            skipped.push(Skipped { name: name.clone(), why: "missing" });
+            continue;
+        };
+        if m.lamp.is_some() {
+            skipped.push(Skipped { name: name.clone(), why: "lamp" });
+            continue;
+        }
+        let w = Wanted::of(v);
+        let mut change = |what, was, to| changes.push(Change { name: name.clone(), what, was, to });
+        match w.color {
+            Some(_) if m.texture.is_some() => skipped.push(Skipped { name: name.clone(), why: "picture" }),
+            Some(c) if !c.iter().zip(m.color).all(|(a, b)| near(*a, b, 0.5 / 255.0)) => change("color", json!(m.color), json!(c)),
+            _ => {}
+        }
+        for (what, was, to) in [("roughness", m.roughness, w.roughness), ("metalness", m.metalness, w.metalness)] {
+            if let Some(to) = to.filter(|t| !was.is_some_and(|w| near(w, *t, 0.005))) {
+                change(what, json!(was), json!(to));
+            }
+        }
+        if let Some(g) = w.glass.filter(|g| m.glass.unwrap_or(false) != *g) {
+            change("glass", json!(m.glass.unwrap_or(false)), json!(g));
+        }
+        if let Some(e) = w.emission.filter(|e| !near(m.emission.unwrap_or(0.0), *e, 0.005)) {
+            change("emission", json!(m.emission.unwrap_or(0.0)), json!(e));
+        }
+    }
+    Some(Offered { at: sent.at, changes, skipped })
+}
+
+/// It was answered: the list is let go of, unless RenderCraft has sent a newer one since.
+pub fn answered(copy: &Path, at: u64) -> Result<(), String> {
+    if sending(copy).is_some_and(|s| s.at == at) {
+        std::fs::remove_file(copy.with_file_name(SENT)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// The RenderCraft windows started from here that may still be open, and the copy each reads.
@@ -607,5 +726,52 @@ mod tests {
         assert!(program(&app).is_file());
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
         remove(&work);
+    }
+
+    fn mats(v: serde_json::Value) -> std::collections::BTreeMap<String, sketchcraft::model::Material> {
+        serde_json::from_value(v).unwrap()
+    }
+
+    #[test]
+    fn what_rendercraft_sent_is_shown_as_what_would_change() {
+        let d = temp("sent");
+        let copy = d.join("House.sketchcraft");
+        let open = mats(serde_json::json!({
+            "Oak": { "color": [0.5, 0.4, 0.3], "roughness": 0.6 },
+            "Bulb": { "color": [1, 1, 1], "lamp": { "lumens": 800, "kelvin": 2700 } },
+            "Tiles": { "color": [0.5, 0.5, 0.5], "texture": { "data": "data:image/png;base64,", "width": 1, "height": 1 } }
+        }));
+        assert_eq!(offered(&copy, "/me/House.sketchcraft", &open), None);
+        let send = |v: serde_json::Value| std::fs::write(copy.with_file_name(SENT), v.to_string()).unwrap();
+        send(serde_json::json!({ "model": "/me/House.sketchcraft", "at": 7, "materials": {
+            // the same roughness is no change; a glow, glass and a new color are
+            "Oak": { "color": [0.2, 0.4, 0.3], "roughness": 0.6, "glass": true, "emission": 2.5, "metalness": 7 },
+            "Bulb": { "roughness": 0.1 },
+            "Tiles": { "color": [0.1, 0.1, 0.1], "metalness": 1 },
+            "Gone": { "roughness": 0.1 }
+        }}));
+        // another model's list isn't this one's
+        assert_eq!(offered(&copy, "/me/Shed.sketchcraft", &open), None);
+        let o = offered(&copy, "/me/House.sketchcraft", &open).unwrap();
+        let said: Vec<_> = o.changes.iter().map(|c| (c.name.as_str(), c.what, c.was.to_string(), c.to.to_string())).collect();
+        let f = |x: f32| serde_json::json!(x).to_string();
+        assert_eq!(said, [
+            ("Oak", "color", serde_json::json!([0.5f32, 0.4f32, 0.3f32]).to_string(), serde_json::json!([0.2f32, 0.4f32, 0.3f32]).to_string()),
+            ("Oak", "glass", "false".into(), "true".into()),
+            ("Oak", "emission", f(0.0), f(2.5)),
+            ("Tiles", "metalness", "null".into(), f(1.0)),
+        ]);
+        let skipped: Vec<_> = o.skipped.iter().map(|s| (s.name.as_str(), s.why)).collect();
+        assert_eq!(skipped, [("Bulb", "lamp"), ("Gone", "missing"), ("Tiles", "picture")]);
+        assert_eq!(o.at, 7);
+        // answered: it's gone, but not a newer one sent since
+        answered(&copy, 6).unwrap();
+        assert!(copy.with_file_name(SENT).exists());
+        answered(&copy, 7).unwrap();
+        assert!(!copy.with_file_name(SENT).exists());
+        // a list that isn't one is nothing
+        send(serde_json::json!({ "model": "/me/House.sketchcraft", "at": 8 }));
+        assert_eq!(offered(&copy, "/me/House.sketchcraft", &open), None);
+        remove(&d);
     }
 }
