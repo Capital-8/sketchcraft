@@ -122,3 +122,53 @@ fn counts_are_read_from_blenders_output() {
     let r = sketchcraft::blender::read_blend_counts("noise\nSKETCHCRAFT: objects 22 meshes 2 shared 1 collections 1\nSKETCHCRAFT: saved x");
     assert_eq!((r.objects, r.meshes, r.shared, r.collections), (22, 2, 1, 1));
 }
+
+#[test]
+fn groups_and_components_inside_a_component_stay_nested() {
+    // a Table component: a Top group and four copies of a Leg component; three Tables
+    let mut e = Engine::default();
+    run(&mut e, json!({"cmd":"new"}));
+    let leg = boxed(&mut e, [0.0, 0.0, 0.0], "Leg body");
+    let leg = run(&mut e, json!({"cmd":"make_component","ids":[leg],"name":"Leg"}))["instance"].as_u64().unwrap();
+    let more = run(&mut e, json!({"cmd":"array","ids":[leg],"by":[1.0, 0.0, 0.0],"count":3}));
+    let mut parts: Vec<u64> = more["ids"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect();
+    parts.push(leg);
+    parts.push(boxed(&mut e, [0.0, 0.0, 1.0], "Top"));
+    let table = run(&mut e, json!({"cmd":"make_component","ids":parts,"name":"Table"}));
+    let table = table["instance"].as_u64().unwrap_or_else(|| panic!("{table}"));
+    run(&mut e, json!({"cmd":"array","ids":[table],"by":[0.0, 3.0, 0.0],"count":2}));
+    // SketchCraft's own components keep no groups, but an imported .skp's do: put the top's faces in a group inside
+    // the Table, as an import leaves it
+    {
+        let did = e.model.instances[&(table as u32)].def;
+        let d = e.model.definitions.get_mut(&did).unwrap();
+        let inner = std::sync::Arc::make_mut(&mut d.model);
+        let gid = 900_000;
+        inner.groups.insert(gid, sketchcraft::model::Group { name: "Top".into(), ..Default::default() });
+        for f in inner.faces.values_mut() {
+            f.group = Some(gid);
+        }
+    }
+
+    let dir = std::env::temp_dir().join(format!("sc-blend-nested-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("tables.glb");
+    sketchcraft::export::write_glb_tree(&e.model, &path.to_string_lossy()).unwrap();
+    let doc = glb_json(&path);
+    let nodes = doc["nodes"].as_array().unwrap();
+    let tables: Vec<&Value> = nodes.iter().filter(|n| n["name"] == "Table").collect();
+    assert_eq!(tables.len(), 3, "{nodes:?}");
+    for t in &tables {
+        let kids: Vec<&str> = t["children"].as_array().unwrap().iter().map(|k| nodes[k.as_u64().unwrap() as usize]["name"].as_str().unwrap()).collect();
+        assert_eq!(kids.iter().filter(|k| **k == "Leg").count(), 4, "{kids:?}");
+        assert_eq!(kids.iter().filter(|k| **k == "Top").count(), 1, "{kids:?}");
+    }
+    let legs: Vec<&Value> = nodes.iter().filter(|n| n["name"] == "Leg").collect();
+    assert_eq!(legs.len(), 12);
+    let leg_meshes: std::collections::BTreeSet<u64> = legs.iter().map(|n| n["mesh"].as_u64().unwrap()).collect();
+    assert_eq!(leg_meshes.len(), 1, "every leg shares one mesh");
+    let top_meshes: std::collections::BTreeSet<u64> = nodes.iter().filter(|n| n["name"] == "Top").map(|n| n["mesh"].as_u64().unwrap()).collect();
+    assert_eq!(top_meshes.len(), 1, "every table's top shares one mesh");
+    assert_eq!(doc["meshes"].as_array().unwrap().len(), 2, "a leg and a top, nothing else");
+    std::fs::remove_dir_all(&dir).ok();
+}

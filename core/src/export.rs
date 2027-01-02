@@ -813,7 +813,83 @@ fn write_gltf_with(m: &Model, path: &str, only: &[crate::model::Id], embedded_js
                 }
             }
             let axis = glam::DMat4::from_cols(glam::DVec4::X, -glam::DVec4::Z, glam::DVec4::Y, glam::DVec4::W);
-            let mut def_mesh: BTreeMap<Id, Option<usize>> = BTreeMap::new();
+            /// What the tree keeps per component: its own faces by their group inside it (placements inside it left
+            /// out: they are nodes of their own), and the mesh each of those became.
+            struct Defs {
+                own: BTreeMap<Id, Vec<(Option<Id>, Vec<crate::components::WFace>)>>,
+                mesh_of: BTreeMap<(Id, Option<Id>), Option<usize>>,
+            }
+            /// A copy of component `did` as a node (placed by `matrix`) with the component's groups and the placements
+            /// inside it as nodes under it, nested as they are in the component. The meshes are made once per
+            /// component and shared by every copy. None: it draws nothing.
+            #[allow(clippy::too_many_arguments)]
+            fn place(
+                m: &Model, defs: &mut Defs, did: Id, name: String, tag: Option<String>, matrix: glam::DMat4, axis: glam::DMat4,
+                tnodes: &mut Vec<TNode>, meshes: &mut Vec<serde_json::Value>, add: &mut dyn FnMut(&[crate::components::WFace], glam::DVec3) -> Vec<serde_json::Value>, depth: usize,
+            ) -> Option<usize> {
+                let d = m.definitions.get(&did)?;
+                if depth > crate::nesting::MAX_NEST {
+                    return None;
+                }
+                let parts = match defs.own.remove(&did) {
+                    Some(p) => p,
+                    None => {
+                        let mut own = (*d.model).clone();
+                        own.instances.clear();
+                        let mut by: BTreeMap<Option<Id>, Vec<crate::components::WFace>> = BTreeMap::new();
+                        for f in own.world_faces() {
+                            let g = f.face.and_then(|fid| own.faces.get(&fid)).and_then(|x| x.group).filter(|g| own.groups.contains_key(g));
+                            by.entry(g).or_default().push(f);
+                        }
+                        by.into_iter().collect()
+                    }
+                };
+                let at = tnodes.len();
+                tnodes.push(TNode { name, mesh: None, matrix: Some(matrix), tag, kids: vec![] });
+                let (mut tops, mut memo) = (vec![], BTreeMap::new());
+                for (g, faces) in &parts {
+                    let mesh = *defs.mesh_of.entry((did, *g)).or_insert_with(|| {
+                        let prims = add(faces, glam::DVec3::ZERO);
+                        (!prims.is_empty()).then(|| {
+                            let label = g.and_then(|g| d.model.groups.get(&g)).map(|x| x.name.clone()).filter(|x| !x.trim().is_empty()).unwrap_or_else(|| if d.name.trim().is_empty() { "Component".into() } else { d.name.clone() });
+                            meshes.push(json!({"primitives": prims, "name": label}));
+                            meshes.len() - 1
+                        })
+                    });
+                    let Some(mesh) = mesh else { continue };
+                    match g {
+                        None => tnodes[at].mesh = Some(mesh),
+                        Some(g) => {
+                            let gi = ensure(&d.model, *g, tnodes, &mut tops, &mut memo, 0);
+                            tnodes[gi].mesh = Some(mesh);
+                        }
+                    }
+                }
+                defs.own.insert(did, parts);
+                for inst in d.model.instances.values() {
+                    let t = inst.transform;
+                    if inst.hidden || !d.model.tag_visible(&inst.tag) || !d.model.group_visible(inst.parent) || !t.to_cols_array().iter().all(|x| x.is_finite()) || t.determinant().abs() <= 1e-12 {
+                        continue;
+                    }
+                    let inner = m.definitions.get(&inst.def);
+                    let label = [inst.name.as_str(), inner.map_or("", |x| x.name.as_str())].into_iter().find(|n| !n.trim().is_empty()).unwrap_or("Component").to_string();
+                    let Some(c) = place(m, defs, inst.def, label, inst.tag.clone(), axis * t * axis.transpose(), axis, tnodes, meshes, add, depth + 1) else { continue };
+                    match inst.parent.filter(|p| d.model.groups.contains_key(p)) {
+                        Some(p) => {
+                            let pi = ensure(&d.model, p, tnodes, &mut tops, &mut memo, 0);
+                            tnodes[pi].kids.push(c);
+                        }
+                        None => tops.push(c),
+                    }
+                }
+                tnodes[at].kids.extend(tops);
+                if tnodes[at].mesh.is_none() && tnodes[at].kids.is_empty() {
+                    tnodes.truncate(at);
+                    return None;
+                }
+                Some(at)
+            }
+            let mut defs = Defs { own: BTreeMap::new(), mesh_of: BTreeMap::new() };
             for (iid, part) in by_inst {
                 let Some(inst) = m.instances.get(&iid) else { continue };
                 let def = m.definitions.get(&inst.def);
@@ -824,32 +900,19 @@ fn write_gltf_with(m: &Model, path: &str, only: &[crate::model::Id], embedded_js
                 let t = inst.transform;
                 let shared = def.filter(|d| !d.face_me && d.attrs.is_empty() && inst.attrs.is_empty() && t.to_cols_array().iter().all(|x| x.is_finite()) && t.determinant().abs() > 1e-12);
                 let name = [inst.name.as_str(), def.map_or("", |d| d.name.as_str())].into_iter().find(|n| !n.trim().is_empty()).unwrap_or("Component").to_string();
-                let (mesh, matrix) = match shared {
-                    Some(d) => {
-                        let mesh = *def_mesh.entry(inst.def).or_insert_with(|| {
-                            let prims = add_mesh(&Model::definition_faces(m, d), glam::DVec3::ZERO);
-                            (!prims.is_empty()).then(|| {
-                                let name = if d.name.trim().is_empty() { "Component".to_string() } else { d.name.clone() };
-                                meshes_json.push(json!({"primitives": prims, "name": name}));
-                                meshes_json.len() - 1
-                            })
-                        });
-                        (mesh, Some(axis * t * axis.transpose()))
-                    }
+                let at = match shared {
+                    Some(_) => place(m, &mut defs, inst.def, name, inst.tag.clone(), axis * t * axis.transpose(), axis, &mut tnodes, &mut meshes_json, &mut add_mesh, 0),
                     None => {
+                        // drawn its own way (Dynamic Component lengths, face-me): its faces as they are in the model
                         let prims = add_mesh(&part, glam::DVec3::ZERO);
-                        let mesh = (!prims.is_empty()).then(|| {
+                        (!prims.is_empty()).then(|| {
                             meshes_json.push(json!({"primitives": prims, "name": name.clone()}));
-                            meshes_json.len() - 1
-                        });
-                        (mesh, None)
+                            tnodes.push(TNode { name, mesh: Some(meshes_json.len() - 1), matrix: None, tag: inst.tag.clone(), kids: vec![] });
+                            tnodes.len() - 1
+                        })
                     }
                 };
-                if mesh.is_none() {
-                    continue;
-                }
-                let at = tnodes.len();
-                tnodes.push(TNode { name, mesh, matrix, tag: inst.tag.clone(), kids: vec![] });
+                let Some(at) = at else { continue };
                 match inst.parent.filter(|p| m.groups.contains_key(p)) {
                     Some(p) => {
                         let pi = ensure(m, p, &mut tnodes, &mut tops, &mut group_node, 0);
