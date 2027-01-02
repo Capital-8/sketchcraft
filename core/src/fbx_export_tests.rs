@@ -283,3 +283,45 @@ fn a_vertex_on_a_zero_plane_welds_whatever_the_sign_of_its_zero() {
     assert_eq!((unsigned_zero(-0.0) as f32).to_bits(), 0.0f32.to_bits());
     std::fs::remove_dir_all(dir).ok();
 }
+
+/// 20 copies of one component (one of them turned, tilted and scaled): one Geometry they all use, each copy a Mesh
+/// Model placed by its own transform (#1067), and our importer puts every copy back where it was.
+#[test]
+fn a_components_copies_share_one_geometry_and_keep_their_places() {
+    let dir = scratch("share");
+    let mut e = Engine::new();
+    let g = box_group(&mut e, [0.0, 0.0, 0.0], [0.5, 0.4, 0.9], "Chair seat");
+    let first = run(&mut e, json!({"cmd":"make_component","ids":[g],"name":"Chair"}))["instance"].as_u64().unwrap();
+    run(&mut e, json!({"cmd":"array","ids":[first],"by":[1.0, 0.0, 0.0],"count":19}));
+    let odd = *e.model.instances.keys().last().unwrap();
+    {
+        let i = e.model.instances.get_mut(&odd).unwrap();
+        i.transform = glam::DMat4::from_translation(DVec3::new(3.0, 5.0, 1.0)) * glam::DMat4::from_rotation_z(0.7) * glam::DMat4::from_rotation_x(0.3) * glam::DMat4::from_scale(DVec3::splat(1.5)) * i.transform;
+    }
+    let path = dir.join("share.fbx");
+    let r = run(&mut e, json!({"cmd":"export_fbx","path":path}));
+    assert_eq!(r["meshes"], 1, "{r}");
+    let bytes = std::fs::read(&path).unwrap();
+    let root = parse_all(&bytes).unwrap();
+    assert_eq!(root.get("Objects").unwrap().all("Geometry").count(), 1);
+    let chairs: Vec<_> = models(&root).into_iter().filter(|m| m.1 == "Chair" && m.2 == "Mesh").collect();
+    assert_eq!(chairs.len(), 20);
+    let mut back = crate::model::Model::default();
+    if let Some(keep) = std::env::var_os("SC_KEEP_FBX") {
+        std::fs::copy(&path, keep).unwrap();
+    }
+    crate::fbx::import(&mut back, &bytes, "Share", DVec3::ZERO).unwrap();
+    let (a, b) = (e.model.world_bounds().unwrap(), back.world_bounds().unwrap());
+    assert!((a.0 - b.0).length() < 1e-3 && (a.1 - b.1).length() < 1e-3, "{a:?} vs {b:?}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_slanted_copy_keeps_its_own_world_space_mesh() {
+    let t = glam::DMat4::from_cols_array(&[1.0, 0.0, 0.0, 0.0, 0.5, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+    assert!(fbx_trs(t).is_none(), "a shear can't be said as translation / rotation / scaling");
+    let r = fbx_trs(glam::DMat4::from_translation(DVec3::new(1.0, 2.0, 3.0))).unwrap();
+    // Z up (1, 2, 3) is Y up (1, 3, -2)
+    assert_eq!(r[0], [1.0, 3.0, -2.0]);
+    assert_eq!(r[2], [1.0, 1.0, 1.0]);
+}

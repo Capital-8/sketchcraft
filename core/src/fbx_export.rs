@@ -1,8 +1,10 @@
 //! FBX export (binary 7.4 by default, ASCII on request), clean-room from the same published layout `fbx.rs` reads.
 //!
 //! What goes in the file:
-//! - one Model per group and per component placement, nested the way they are nested in the model, names kept; the
-//!   geometry sits in world space (local transforms are identity), so a copy of a component is just its own mesh
+//! - one Model per group and per component placement, nested the way they are nested in the model, names kept
+//! - a component's copies share one Geometry (Blender makes linked duplicates), each Model placed by its own
+//!   translation / rotation / scaling (#1067); a copy that can't be said that way (Dynamic Component attributes,
+//!   face-me, a slanted transform) and every group carry their geometry in world space, as before
 //! - Geometry per Model: triangles (a face with holes can't be an FBX polygon), normals, and a UV layer
 //!   (`UVMap`, V up) from each textured face's placement, so painted-through textures line up
 //! - one Material per colour or textured material: DiffuseColor, Opacity, shininess from the finish
@@ -274,6 +276,27 @@ struct Part {
     name: String,
     parent: Option<usize>,
     faces: Vec<WFace>,
+    /// a copy drawn with its component's shared geometry: the component, and where the copy sits (FBX's
+    /// translation, rotation in degrees XYZ, scaling, all Y up)
+    share: Option<(Id, [[f64; 3]; 3])>,
+}
+
+/// A placement's transform as FBX's translation, rotation (degrees, XYZ order) and scaling, Y up; None when those
+/// can't say it (slanted, not finite, flattened).
+fn fbx_trs(t: glam::DMat4) -> Option<[[f64; 3]; 3]> {
+    let axis = glam::DMat4::from_cols(glam::DVec4::X, -glam::DVec4::Z, glam::DVec4::Y, glam::DVec4::W);
+    let y = axis * t * axis.transpose();
+    if !y.to_cols_array().iter().all(|x| x.is_finite()) || y.determinant().abs() < 1e-12 {
+        return None;
+    }
+    let (scale, rot, tr) = y.to_scale_rotation_translation();
+    let back = glam::DMat4::from_scale_rotation_translation(scale, rot, tr);
+    if back.to_cols_array().iter().zip(y.to_cols_array()).any(|(a, b)| (a - b).abs() > 1e-7 * (1.0 + b.abs())) {
+        return None;
+    }
+    // FBX's XYZ order turns about X first, then Y, then Z: R = Rz * Ry * Rx
+    let (z, yy, x) = rot.to_euler(glam::EulerRot::ZYX);
+    Some([tr.to_array(), [x.to_degrees(), yy.to_degrees(), z.to_degrees()], scale.to_array()])
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -304,7 +327,7 @@ fn ensure(m: &Model, key: Key, parts: &mut Vec<Part>, index: &mut HashMap<Key, u
     };
     // a loop or an absurd depth in the model's groups stops here: the part just sits at the top
     let parent = up.filter(|g| m.groups.contains_key(g) && depth < crate::nesting::MAX_NEST).map(|g| ensure(m, Key::Group(g), parts, index, depth + 1));
-    parts.push(Part { name, parent, faces: vec![] });
+    parts.push(Part { name, parent, faces: vec![], share: None });
     index.insert(key, parts.len() - 1);
     parts.len() - 1
 }
@@ -331,6 +354,27 @@ pub fn write_fbx(m: &Model, path: &str, binary: bool) -> Result<FbxStats> {
         let i = ensure(m, key, &mut parts, &mut index, 0);
         parts[i].faces.push(f);
     }
+    // a plain copy of a component draws its component's geometry where it sits, instead of its own world-space faces
+    for (key, &i) in &index {
+        let Key::Inst(iid) = key else { continue };
+        let inst = &m.instances[iid];
+        let Some(def) = m.definitions.get(&inst.def) else { continue };
+        if def.face_me || !def.attrs.is_empty() || !inst.attrs.is_empty() || def.model.gltf_motion.is_some() {
+            continue;
+        }
+        if let Some(trs) = fbx_trs(inst.transform) {
+            parts[i].share = Some((inst.def, trs));
+            parts[i].faces.clear();
+        }
+    }
+    let mut def_faces: HashMap<Id, Vec<WFace>> = HashMap::new();
+    for part in &parts {
+        if let Some((d, _)) = part.share {
+            def_faces.entry(d).or_insert_with(|| Model::definition_faces(m, &m.definitions[&d]));
+        }
+    }
+    // a shared geometry, once written: its id and the materials in its own order
+    let mut shared_geo: HashMap<Id, (i64, Vec<usize>)> = HashMap::new();
 
     // ids: a counter, so every object in the file is unique
     let mut next_id: i64 = 1_000_000;
@@ -353,7 +397,13 @@ pub fn write_fbx(m: &Model, path: &str, binary: bool) -> Result<FbxStats> {
 
     for (pi, part) in parts.iter().enumerate() {
         let model_id = part_ids[pi];
-        let class = if part.faces.is_empty() { "Null" } else { "Mesh" };
+        let src: &[WFace] = match part.share {
+            Some((d, _)) => &def_faces[&d],
+            None => &part.faces,
+        };
+        let reuse = part.share.and_then(|(d, _)| shared_geo.get(&d).cloned());
+        let class = if src.is_empty() { "Null" } else { "Mesh" };
+        let [tr, rot, sc] = part.share.map(|(_, t)| t).unwrap_or([[0.0; 3], [0.0; 3], [1.0; 3]]);
         let mut verts: Vec<f64> = Vec::new();
         let mut vindex: HashMap<[u32; 3], i32> = HashMap::new();
         let mut poly: Vec<i32> = Vec::new();
@@ -368,7 +418,7 @@ pub fn write_fbx(m: &Model, path: &str, binary: bool) -> Result<FbxStats> {
         // the lightmap channel: a second UV layer, written only when a face of the part has one
         let mut uvs2: Vec<f64> = Vec::new();
         let mut any_uv2 = false;
-        for f in &part.faces {
+        for f in src.iter().filter(|_| reuse.is_none()) {
             let c = f.color.unwrap_or([0.95, 0.94, 0.91]);
             let tex = crate::texmap::of_face(m, f);
             let pbr = f.material.as_deref().and_then(|n| m.find_material(n).map(|mm| mm.pbr(n))).unwrap_or((0.85, 0.0));
@@ -441,20 +491,28 @@ pub fn write_fbx(m: &Model, path: &str, binary: bool) -> Result<FbxStats> {
             vec![
                 n("Version", vec![V::I32(232)], vec![]),
                 props70(vec![
-                    p("Lcl Translation", "Lcl Translation", "", "A", vec![V::F64(0.0), V::F64(0.0), V::F64(0.0)]),
-                    p("Lcl Rotation", "Lcl Rotation", "", "A", vec![V::F64(0.0), V::F64(0.0), V::F64(0.0)]),
-                    p("Lcl Scaling", "Lcl Scaling", "", "A", vec![V::F64(1.0), V::F64(1.0), V::F64(1.0)]),
+                    p("Lcl Translation", "Lcl Translation", "", "A", tr.iter().map(|x| V::F64(unsigned_zero(*x))).collect()),
+                    p("Lcl Rotation", "Lcl Rotation", "", "A", rot.iter().map(|x| V::F64(unsigned_zero(*x))).collect()),
+                    p("Lcl Scaling", "Lcl Scaling", "", "A", sc.iter().map(|x| V::F64(*x)).collect()),
                 ]),
                 n("Shading", vec![V::Bool(true)], vec![]),
                 n("Culling", vec![s("CullingOff")], vec![]),
             ],
         ));
         conns.push(n("C", vec![s("OO"), V::I64(model_id), V::I64(part.parent.map(|q| part_ids[q]).unwrap_or(0))], vec![]));
-        if part.faces.is_empty() {
+        if src.is_empty() {
+            continue;
+        }
+        if let Some((gid, local)) = reuse {
+            conns.push(n("C", vec![s("OO"), V::I64(gid), V::I64(model_id)], vec![]));
+            uses.push((model_id, local));
             continue;
         }
         meshes += 1;
         let gid = id();
+        if let Some((d, _)) = part.share {
+            shared_geo.insert(d, (gid, local_mats.clone()));
+        }
         let mut kids = vec![n("Vertices", vec![V::ArrF(verts)], vec![]), n("PolygonVertexIndex", vec![V::ArrI(poly)], vec![]), n("GeometryVersion", vec![V::I32(124)], vec![])];
         let mut layer_refs = vec![layer_element("LayerElementNormal")];
         kids.push(n("LayerElementNormal", vec![V::I32(0)], vec![
@@ -512,7 +570,8 @@ pub fn write_fbx(m: &Model, path: &str, binary: bool) -> Result<FbxStats> {
             // a second UV set lives in its own layer
             kids.push(n("Layer", vec![V::I32(1)], vec![n("Version", vec![V::I32(100)], vec![]), layer_element_at("LayerElementUV", 1)]));
         }
-        objects.push(n("Geometry", vec![V::I64(gid), V::Obj("Geometry", part.name.clone()), s("Mesh")], kids));
+        let geo_name = part.share.and_then(|(d, _)| m.definitions.get(&d)).map(|d| d.name.clone()).filter(|x| !x.trim().is_empty()).unwrap_or_else(|| part.name.clone());
+        objects.push(n("Geometry", vec![V::I64(gid), V::Obj("Geometry", geo_name), s("Mesh")], kids));
         conns.push(n("C", vec![s("OO"), V::I64(gid), V::I64(model_id)], vec![]));
         uses.push((model_id, local_mats));
     }
