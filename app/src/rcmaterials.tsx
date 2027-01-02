@@ -67,7 +67,7 @@ export function RenderCraftMaterials({ offered, run, onClose, onToast, call = in
     setBusy(true);
     const ok = await runAsOneStep(run, commandsFor(offered.changes));
     done();
-    onToast(ok ? t("rcm.made").replace("{n}", String(names.size)) : t("rcm.failed"), !ok);
+    onToast(ok ? t("rcm.made").replace("{n}", () => String(names.size)) : t("rcm.failed"), !ok);
     onClose();
   };
   return (
