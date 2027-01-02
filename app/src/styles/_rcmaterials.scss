@@ -1,0 +1,37 @@
+// Materials from RenderCraft: what would change, a line for each, the material's name once
+
+.rcm-list {
+  width: 100%;
+  margin-top: 12px;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: 4px 8px;
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  th {
+    font-weight: 600;
+  }
+
+  tr + tr th:not(:empty),
+  tr + tr th:not(:empty) ~ td {
+    border-top: 1px solid var(--line);
+  }
+}
+
+.rcm-swatch {
+  display: inline-block;
+  width: 28px;
+  height: 16px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  vertical-align: middle;
+}
+
+.rcm-skipped {
+  margin: 12px 0 0;
+  padding-left: 18px;
+}

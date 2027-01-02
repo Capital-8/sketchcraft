@@ -443,6 +443,29 @@ fn rendercraft_pictures(app: tauri::AppHandle, state: tauri::State<App>, file: S
     Ok(rendercraft::pictures(&copy, &file))
 }
 
+/// Materials RenderCraft sent back for the model `file` (rendercraft#117): what would change in the model's own materials.
+/// `inside` when a component is open for editing: the changes are for the whole model, and wait until it's closed.
+#[cfg(desktop)]
+#[tauri::command(async)]
+fn rendercraft_materials(app: tauri::AppHandle, state: tauri::State<App>, file: String) -> Result<Option<serde_json::Value>, String> {
+    let data = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    let live = engine(&state);
+    let copy = rendercraft::copy_path(&data, &live.doc);
+    let Some(o) = rendercraft::offered(&copy, &file, &live.engine.model.materials) else { return Ok(None) };
+    let mut v = serde_json::to_value(o).map_err(|e| e.to_string())?;
+    v["inside"] = live.engine.ctx.is_some().into();
+    Ok(Some(v))
+}
+
+/// The list `at` was answered, yes or no: it isn't offered again.
+#[cfg(desktop)]
+#[tauri::command(async)]
+fn rendercraft_materials_answered(app: tauri::AppHandle, state: tauri::State<App>, at: u64) -> Result<(), String> {
+    let data = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    let copy = rendercraft::copy_path(&data, &engine(&state).doc);
+    rendercraft::answered(&copy, at)
+}
+
 /// One of them, small, as a data: URL.
 #[cfg(desktop)]
 #[tauri::command(async)]
@@ -748,7 +771,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![exec, take_open_file, handoff_close, scene, scene_bin, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, #[cfg(desktop)] recents::recent_files, #[cfg(desktop)] rendercraft_open, #[cfg(desktop)] rendercraft_update, #[cfg(desktop)] rendercraft_install, #[cfg(desktop)] rendercraft_pictures, #[cfg(desktop)] rendercraft_small, #[cfg(desktop)] community_status, #[cfg(desktop)] community_signin, #[cfg(desktop)] community_signin_check, #[cfg(desktop)] community_signout, #[cfg(desktop)] community_open, #[cfg(desktop)] community_submit, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status, #[cfg(desktop)] agent_list, #[cfg(desktop)] agent_ask, #[cfg(desktop)] agent_stop, #[cfg(desktop)] agent_undo, #[cfg(mobile)] export_uri::export_stage, #[cfg(mobile)] export_uri::export_discard, #[cfg(mobile)] export_uri::export_deliver])
+        .invoke_handler(tauri::generate_handler![exec, take_open_file, handoff_close, scene, scene_bin, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, #[cfg(desktop)] recents::recent_files, #[cfg(desktop)] rendercraft_open, #[cfg(desktop)] rendercraft_update, #[cfg(desktop)] rendercraft_install, #[cfg(desktop)] rendercraft_pictures, #[cfg(desktop)] rendercraft_small, #[cfg(desktop)] rendercraft_materials, #[cfg(desktop)] rendercraft_materials_answered, #[cfg(desktop)] community_status, #[cfg(desktop)] community_signin, #[cfg(desktop)] community_signin_check, #[cfg(desktop)] community_signout, #[cfg(desktop)] community_open, #[cfg(desktop)] community_submit, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status, #[cfg(desktop)] agent_list, #[cfg(desktop)] agent_ask, #[cfg(desktop)] agent_stop, #[cfg(desktop)] agent_undo, #[cfg(mobile)] export_uri::export_stage, #[cfg(mobile)] export_uri::export_discard, #[cfg(mobile)] export_uri::export_deliver])
         .build(tauri::generate_context!())
         .expect("error while building SketchCraft")
         .run(|app, event| {

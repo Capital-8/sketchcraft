@@ -159,6 +159,7 @@ import { DEFAULT_VPAINT, effectiveRadius, sceneDiagonal, type VPaintSettings } f
 import { DEFAULT_TPAINT, paintMaterialOf, type TPaintSettings } from "./texturepaint";
 import { exportTexture, TexturePaintPanel } from "./texturepaintpanel";
 import { editInPhotoCraft, photocraftHere } from "./photocraft";
+import { RenderCraftMaterials, sentMaterials, type Offered } from "./rcmaterials";
 import { openInRenderCraft, updateRenderCraft, type View } from "./rendercraft";
 import { RenderCraftPictures } from "./rcpictures";
 import { paintInTextureCraft, textureCraftFound } from "./texturecraft";
@@ -360,6 +361,9 @@ function ModelingApp() {
   const renderCraftView = useRef<View | null>(null);
   const renderCraftFile = useRef<string | null>(null);
   const [showRcPictures, setShowRcPictures] = useState(false);
+  // materials RenderCraft sent back (rcmaterials.tsx), and the list last shown: one isn't shown twice
+  const [rcMaterials, setRcMaterials] = useState<Offered | null>(null);
+  const rcMaterialsSeen = useRef<number | null>(null);
   const [linkStatus, setLinkStatus] = useState<LinkStatus>(LiveLink.idle());
   const liveLink = useMemo(
     () =>
@@ -494,6 +498,29 @@ function ModelingApp() {
   };
   const [currentFile, setCurrentFileState] = useState<string | null>(rememberedFile());
   renderCraftFile.current = currentFile;
+  // Materials RenderCraft sent back: looked for when this window comes forward (RenderCraft brings it), and every few
+  // seconds while it's in front. Closing a component offers a list again that waited for it.
+  const editingPart = scene?.editing != null;
+  useEffect(() => {
+    if (!photocraftHere || !currentFile) return;
+    if (!editingPart) rcMaterialsSeen.current = null;
+    let live = true;
+    const look = async () => {
+      if (!document.hasFocus()) return;
+      const o = await sentMaterials(currentFile);
+      if (!live || !o || rcMaterialsSeen.current === o.at) return;
+      rcMaterialsSeen.current = o.at;
+      setRcMaterials(o);
+    };
+    void look();
+    window.addEventListener("focus", look);
+    const every = setInterval(() => void look(), 2000);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", look);
+      clearInterval(every);
+    };
+  }, [currentFile, editingPart]);
   // the file ⌘S and the autosave write to, with the stamp of its version on disk: saving never writes over a newer one
   // another program put there (filestamp.ts). Not in the browser's /try page, where a save is a download.
   const [docFile] = useState(() => {
@@ -3106,6 +3133,7 @@ function ModelingApp() {
             onClose={() => setShowLiveLink(false)}
           />
         )}
+        {rcMaterials && <RenderCraftMaterials offered={rcMaterials} run={run} onToast={say} onClose={() => setRcMaterials(null)} />}
         {showRcPictures && <RenderCraftPictures file={currentFile} reveal={(path) => void run({ cmd: "reveal", path })} onClose={() => setShowRcPictures(false)} />}
         {showGroup && <GroupDialog onEnter={joinRoom} onClose={() => setShowGroup(false)} />}
         {room && <GroupBar room={room} onLeave={leaveRoom} onSaveAs={saveAsNow} />}
