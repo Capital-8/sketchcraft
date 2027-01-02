@@ -356,6 +356,73 @@ pub fn start(s: Setup) -> Result<Job> {
     Ok(Job { child, dir, png, blend, video, progress, started: crate::clock::Instant::now(), ended: None })
 }
 
+/// The script that builds a tidy .blend (`export_blend`, #1067).
+pub const BLEND_SCRIPT: &str = include_str!("blender_blend.py");
+
+/// How long building a .blend may take before Blender is stopped (a big model's import is the slow part).
+pub const BLEND_LIMIT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+/// What `save_blend` made.
+#[derive(Debug, Default, Clone, serde::Serialize)]
+pub struct BlendReport {
+    pub objects: u64,
+    pub meshes: u64,
+    /// meshes used by more than one object (a component's copies)
+    pub shared: u64,
+    /// one per tag
+    pub collections: u64,
+    pub bytes: u64,
+}
+
+/// Read the script's "SKETCHCRAFT: objects n meshes n shared n collections n" line.
+pub fn read_blend_counts(out: &str) -> BlendReport {
+    let mut r = BlendReport::default();
+    for line in out.lines() {
+        let Some(rest) = line.trim().strip_prefix("SKETCHCRAFT: objects ") else { continue };
+        let words: Vec<&str> = std::iter::once("objects").chain(rest.split_whitespace()).collect();
+        for pair in words.chunks(2) {
+            let v = pair.get(1).and_then(|x| x.parse().ok()).unwrap_or(0);
+            match pair[0] {
+                "objects" => r.objects = v,
+                "meshes" => r.meshes = v,
+                "shared" => r.shared = v,
+                "collections" => r.collections = v,
+                _ => {}
+            }
+        }
+    }
+    r
+}
+
+/// Save the model as a .blend laid out the way it is (#1067): groups as nested objects, each component one mesh its
+/// copies share, tags as collections, textures packed. Blender runs in the background in a private folder (the model
+/// as a tree .glb, `blender_blend.py`), and the .blend it saves is copied to `out`.
+pub fn save_blend(blender: &Path, model: &crate::model::Model, out: &Path, limit: std::time::Duration) -> Result<BlendReport> {
+    let tmp = crate::safety::TempDir::new("sketchcraft-blend").with_context(|| "couldn't make a folder for the .blend")?;
+    let dir = tmp.path();
+    let glb = dir.join("model.glb");
+    let made = dir.join("model.blend");
+    let script = dir.join("blend.py");
+    crate::export::write_glb_tree(model, &glb.to_string_lossy())?;
+    std::fs::write(&script, BLEND_SCRIPT)?;
+    let job = dir.join("job.json");
+    std::fs::write(&job, serde_json::to_vec(&serde_json::json!({"glb": glb, "blend": made}))?)?;
+    let mut cmd = Command::new(blender);
+    cmd.arg("-b").arg("--factory-startup").arg("--python").arg(&script).arg("--").arg(&job).current_dir(dir);
+    let run = crate::helper::run(cmd, limit).map_err(|e| anyhow!("{}", clean_error(&format!("couldn't run {}: {e}", blender.display()), 300)))?;
+    let said = String::from_utf8_lossy(&run.stdout).into_owned();
+    if !made.is_file() {
+        let err = String::from_utf8_lossy(&run.stderr);
+        let last = err.lines().chain(said.lines()).map(str::trim).filter(|l| !l.is_empty()).last().unwrap_or("");
+        bail!("{}", clean_error(&format!("Blender didn't save the .blend ({}{})", run.status, if last.is_empty() { String::new() } else { format!(": {last}") }), 400));
+    }
+    let bytes = std::fs::read(&made)?;
+    crate::safety::write_output_atomic(out, &bytes)?;
+    let mut r = read_blend_counts(&said);
+    r.bytes = bytes.len() as u64;
+    Ok(r)
+}
+
 /// The most of one line of Blender's output that is kept (the rest of a longer line is read and dropped).
 pub const MAX_LINE: usize = 8 * 1024;
 

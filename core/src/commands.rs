@@ -198,6 +198,7 @@ impl Command {
                 | Command::ExportGlb { .. } | Command::ExportGltf { .. }
                 | Command::ExportWeb { .. }
                 | Command::ExportFbx { .. }
+                | Command::ExportBlend { .. }
                 | Command::ExportStl { .. }
                 | Command::Export3mf { .. }
                 | Command::ExportDae { .. } | Command::ExportKmz { .. } | Command::Export3ds { .. } | Command::ExportUsdz { .. } | Command::SkpExportReport | Command::ExportSkp { .. }
@@ -430,6 +431,7 @@ fn takes_the_result(cmd: &Command) -> bool {
             | Command::ExportGlb { .. }
             | Command::ExportGltf { .. }
             | Command::ExportFbx { .. }
+            | Command::ExportBlend { .. }
             | Command::ExportStl { .. }
             | Command::Export3mf { .. }
             | Command::ExportSheets { .. }
@@ -1661,7 +1663,7 @@ impl Engine {
                 Command::Finish { .. } | Command::Options { .. } | Command::Report { .. }
             ) => self.run_annotate(c),
             c @ (
-                Command::Save { .. } | Command::FileStatus { .. } | Command::ModelText | Command::Open { .. } | Command::ExportGlb { .. } | Command::ExportGltf { .. } | Command::ExportWeb { .. } | Command::ExportFbx { .. } | Command::ExportStl { .. } | Command::Export3mf { .. } |
+                Command::Save { .. } | Command::FileStatus { .. } | Command::ModelText | Command::Open { .. } | Command::ExportGlb { .. } | Command::ExportGltf { .. } | Command::ExportWeb { .. } | Command::ExportFbx { .. } | Command::ExportBlend { .. } | Command::ExportStl { .. } | Command::Export3mf { .. } |
                 Command::ImportDxf { .. } | Command::ImportDwg { .. } | Command::ExportDwg { .. } |
                 Command::ExportIfc { .. } | Command::ExportDae { .. } | Command::ExportKmz { .. } | Command::Export3ds { .. } | Command::ExportUsdz { .. } | Command::SkpExportReport | Command::ExportSkp { .. } | Command::ExportDxf { .. } | Command::ExportViewDxf { .. } |
                 Command::ExportPdf { .. } | Command::ImportObj { .. } | Command::ImportStl { .. } | Command::Import3mf { .. } | Command::ImportSkp { .. } | Command::ImportLayout { .. } | Command::ImportSketchcraft { .. } |

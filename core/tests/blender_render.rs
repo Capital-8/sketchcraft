@@ -60,7 +60,7 @@ fn a_model_with_no_glass_exports_no_extensions() {
 
 #[test]
 fn only_the_person_can_start_blender() {
-    for c in ["render_blender", "blender_info", "blender_status", "blender_stop"] {
+    for c in ["render_blender", "blender_info", "blender_status", "blender_stop", "export_blend"] {
         let mut cmd = json!({"cmd": c});
         assert!(vet(&Caller::Plugin, &mut cmd).is_err(), "a plugin ran {c}");
         assert!(sketchcraft::policy::permits(&Caller::Ui, c));

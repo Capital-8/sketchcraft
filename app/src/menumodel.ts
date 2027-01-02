@@ -36,6 +36,7 @@ export const EXPORT_FORMATS: [string, string][] = [
   ["glb", "glTF (.glb)…"],
   ["gltf", "glTF (.gltf)…"],
   ["fbx", "FBX (.fbx)…"],
+  ["blend", "Blender (.blend)…"],
   ["obj", "OBJ…"],
   ["stl", "STL (mm)…"],
   ["3mf", "3MF (mm)…"],

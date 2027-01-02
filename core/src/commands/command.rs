@@ -792,6 +792,10 @@ pub enum Command {
     ExportGltf { path: String, #[serde(default)] only: Vec<Id> },
     /// FBX (.fbx): binary 7.4 by default (`binary` false writes ASCII); a model per group and placement, UVs, materials, textures beside it.
     ExportFbx { path: String, #[serde(default)] binary: Option<bool> },
+    /// Blender (.blend), made by the person's own Blender in the background (#1067): a group is an object (nested as
+    /// the groups are), a component is one mesh its copies share, a tag is a collection, textures are packed.
+    /// `blender`: the Blender program or its folder (else the usual places, as `render_blender`).
+    ExportBlend { path: String, #[serde(default)] blender: Option<String> },
     /// Binary STL for 3D printing; `scale` 1000 gives millimeters. `only`: just these groups, placed components and faces.
     ExportStl { path: String, #[serde(default = "one")] scale: f64, #[serde(default)] only: Vec<Id> },
     /// 3MF (.3mf) for slicers: one object per group and placed component. `units`: millimeter (default), centimeter,

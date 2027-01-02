@@ -209,6 +209,13 @@ impl Engine {
                 let r = crate::fbx_export::write_fbx(&self.model, &path, binary.unwrap_or(true))?;
                 json!({"path": path, "meshes": r.meshes, "triangles": r.triangles, "binary": binary.unwrap_or(true)})
             }
+            Command::ExportBlend { path, blender } => {
+                let Some(program) = crate::blender::find(blender.as_deref()) else {
+                    bail!("{}", crate::blender::not_found_message(blender.as_deref()));
+                };
+                let r = crate::blender::save_blend(&program, &self.model, std::path::Path::new(&path), crate::blender::BLEND_LIMIT)?;
+                json!({"path": path, "objects": r.objects, "meshes": r.meshes, "shared_meshes": r.shared, "collections": r.collections, "bytes": r.bytes})
+            }
             Command::ExportStl { path, scale, only } => json!({"path": path, "triangles": export::write_stl_only(&self.model, &path, scale, &only)?}),
             Command::Export3mf { path, units, only } => {
                 let w = crate::threemf::write_3mf_only(&self.model, &path, units.as_deref().unwrap_or("millimeter"), &only)?;
