@@ -401,6 +401,19 @@ pub fn write_glb_only(m: &Model, path: &str, only: &[crate::model::Id]) -> Resul
 }
 
 pub fn write_gltf_only(m: &Model, path: &str, only: &[crate::model::Id], embedded_json: bool) -> Result<usize> {
+    write_gltf_with(m, path, only, embedded_json, false)
+}
+
+/// A .glb laid out the way the model is (#1067), for Blender and other scene tools: a node per group, nested as the
+/// groups are, carrying the group's own faces; a node per placed component with its placement as the node's matrix,
+/// and one mesh per component shared by all its plain copies (Blender makes them linked duplicates). A copy that
+/// can't share (Dynamic Component attributes, face-me, a flattened transform) gets its own mesh in place. Each node's
+/// tag rides in its `extras` as `sketchcraft_tag`. Animated models are written as `write_glb` writes them.
+pub fn write_glb_tree(m: &Model, path: &str) -> Result<usize> {
+    write_gltf_with(m, path, &[], false, true)
+}
+
+fn write_gltf_with(m: &Model, path: &str, only: &[crate::model::Id], embedded_json: bool, tree: bool) -> Result<usize> {
     use serde_json::json;
     let keep = Keep::of(m, only)?;
     // one primitive per color, or per textured material (with UVs)
@@ -724,6 +737,146 @@ pub fn write_gltf_only(m: &Model, path: &str, only: &[crate::model::Id], embedde
     let mut node_index: std::collections::BTreeMap<crate::model::Id, usize> = Default::default();
     let mut imported = Vec::new();
     match &plan {
+        None if tree => {
+            use crate::model::Id;
+            use std::collections::BTreeMap;
+            // root faces go with their own (innermost) group, a placement's faces with the top-level placement
+            let mut by_group: BTreeMap<Option<Id>, Vec<crate::components::WFace>> = BTreeMap::new();
+            let mut by_inst: BTreeMap<Id, Vec<crate::components::WFace>> = BTreeMap::new();
+            for f in faces {
+                match f.face {
+                    Some(fid) => {
+                        let g = m.faces.get(&fid).and_then(|x| x.group).filter(|g| m.groups.contains_key(g));
+                        by_group.entry(g).or_default().push(f);
+                    }
+                    None => by_inst.entry(f.owner).or_default().push(f),
+                }
+            }
+            struct TNode {
+                name: String,
+                mesh: Option<usize>,
+                matrix: Option<glam::DMat4>,
+                tag: Option<String>,
+                kids: Vec<usize>,
+            }
+            let mut tnodes: Vec<TNode> = vec![];
+            let mut tops: Vec<usize> = vec![];
+            let mut group_node: BTreeMap<Id, usize> = BTreeMap::new();
+            fn ensure(m: &Model, g: Id, tnodes: &mut Vec<TNode>, tops: &mut Vec<usize>, memo: &mut BTreeMap<Id, usize>, depth: usize) -> usize {
+                if let Some(i) = memo.get(&g) {
+                    return *i;
+                }
+                let grp = &m.groups[&g];
+                let name = if grp.name.trim().is_empty() { "Group".to_string() } else { grp.name.clone() };
+                let at = tnodes.len();
+                tnodes.push(TNode { name, mesh: None, matrix: None, tag: grp.tag.clone(), kids: vec![] });
+                memo.insert(g, at);
+                // a loop or an absurd depth in the groups stops here: the group just sits at the top
+                // (a parent whose own chain comes back to this group is a loop)
+                let loops = |p: Id| {
+                    let mut at = Some(p);
+                    for _ in 0..crate::nesting::MAX_NEST {
+                        match at {
+                            Some(x) if x == g => return true,
+                            Some(x) => at = m.groups.get(&x).and_then(|y| y.parent),
+                            None => return false,
+                        }
+                    }
+                    true
+                };
+                match grp.parent.filter(|p| m.groups.contains_key(p) && depth < crate::nesting::MAX_NEST && !loops(*p)) {
+                    Some(p) => {
+                        let pi = ensure(m, p, tnodes, tops, memo, depth + 1);
+                        tnodes[pi].kids.push(at);
+                    }
+                    None => tops.push(at),
+                }
+                at
+            }
+            for (g, part) in by_group {
+                let prims = add_mesh(&part, glam::DVec3::ZERO);
+                let mesh = (!prims.is_empty()).then(|| {
+                    let name = g.map(|g| m.groups[&g].name.clone()).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| if g.is_some() { "Group".into() } else { "Ungrouped".into() });
+                    meshes_json.push(json!({"primitives": prims, "name": name}));
+                    meshes_json.len() - 1
+                });
+                let Some(mesh) = mesh else { continue };
+                match g {
+                    Some(g) => {
+                        let at = ensure(m, g, &mut tnodes, &mut tops, &mut group_node, 0);
+                        tnodes[at].mesh = Some(mesh);
+                    }
+                    None => {
+                        tops.push(tnodes.len());
+                        tnodes.push(TNode { name: "Ungrouped".into(), mesh: Some(mesh), matrix: None, tag: None, kids: vec![] });
+                    }
+                }
+            }
+            let axis = glam::DMat4::from_cols(glam::DVec4::X, -glam::DVec4::Z, glam::DVec4::Y, glam::DVec4::W);
+            let mut def_mesh: BTreeMap<Id, Option<usize>> = BTreeMap::new();
+            for (iid, part) in by_inst {
+                let Some(inst) = m.instances.get(&iid) else { continue };
+                let def = m.definitions.get(&inst.def);
+                if let Some(motion) = def.and_then(|d| d.model.gltf_motion.as_ref()) {
+                    imported.push(motion.place(&def.unwrap().model, inst, &mut nodes_json, &mut scene_nodes, &mut meshes_json, |fs| add_mesh(fs, glam::DVec3::ZERO))?);
+                    continue;
+                }
+                let t = inst.transform;
+                let shared = def.filter(|d| !d.face_me && d.attrs.is_empty() && inst.attrs.is_empty() && t.to_cols_array().iter().all(|x| x.is_finite()) && t.determinant().abs() > 1e-12);
+                let name = [inst.name.as_str(), def.map_or("", |d| d.name.as_str())].into_iter().find(|n| !n.trim().is_empty()).unwrap_or("Component").to_string();
+                let (mesh, matrix) = match shared {
+                    Some(d) => {
+                        let mesh = *def_mesh.entry(inst.def).or_insert_with(|| {
+                            let prims = add_mesh(&Model::definition_faces(m, d), glam::DVec3::ZERO);
+                            (!prims.is_empty()).then(|| {
+                                let name = if d.name.trim().is_empty() { "Component".to_string() } else { d.name.clone() };
+                                meshes_json.push(json!({"primitives": prims, "name": name}));
+                                meshes_json.len() - 1
+                            })
+                        });
+                        (mesh, Some(axis * t * axis.transpose()))
+                    }
+                    None => {
+                        let prims = add_mesh(&part, glam::DVec3::ZERO);
+                        let mesh = (!prims.is_empty()).then(|| {
+                            meshes_json.push(json!({"primitives": prims, "name": name.clone()}));
+                            meshes_json.len() - 1
+                        });
+                        (mesh, None)
+                    }
+                };
+                if mesh.is_none() {
+                    continue;
+                }
+                let at = tnodes.len();
+                tnodes.push(TNode { name, mesh, matrix, tag: inst.tag.clone(), kids: vec![] });
+                match inst.parent.filter(|p| m.groups.contains_key(p)) {
+                    Some(p) => {
+                        let pi = ensure(m, p, &mut tnodes, &mut tops, &mut group_node, 0);
+                        tnodes[pi].kids.push(at);
+                    }
+                    None => tops.push(at),
+                }
+            }
+            let base = nodes_json.len();
+            for n in tnodes {
+                let mut node = json!({"name": n.name});
+                if let Some(mi) = n.mesh {
+                    node["mesh"] = json!(mi);
+                }
+                if let Some(t) = n.matrix.filter(|t| *t != glam::DMat4::IDENTITY) {
+                    node["matrix"] = json!(t.to_cols_array());
+                }
+                if let Some(tag) = n.tag.filter(|t| !t.trim().is_empty()) {
+                    node["extras"] = json!({"sketchcraft_tag": tag});
+                }
+                if !n.kids.is_empty() {
+                    node["children"] = json!(n.kids.iter().map(|k| base + k).collect::<Vec<_>>());
+                }
+                nodes_json.push(node);
+            }
+            scene_nodes.extend(tops.into_iter().map(|t| base + t));
+        }
         None => {
             let mut objects: std::collections::BTreeMap<(String, crate::model::Id), Vec<crate::components::WFace>> = Default::default();
             for f in faces {

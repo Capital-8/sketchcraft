@@ -23,6 +23,7 @@ const stopWatching = () => {
   stopTextureCraft();
 };
 import { isModelPath, pickOpen, pickSave } from "./files";
+import { savedBlenderPath } from "./blenderpath";
 import { isStagedPath } from "./androidsave";
 import { parseReport, readReportWhen, reportHeadline, shouldShow, type NamedReport } from "./importreport";
 import type { Sel } from "./selection";
@@ -489,7 +490,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
       const path = await pickOpen();
       if (path) await importPath(path);
     },
-    export: async (kind: "obj" | "glb" | "gltf" | "fbx" | "stl" | "3mf" | "skp" | "dae" | "kmz" | "3ds" | "usdz" | "dxf" | "dwg" | "pdf" | "ifc") => {
+    export: async (kind: "obj" | "glb" | "gltf" | "fbx" | "blend" | "stl" | "3mf" | "skp" | "dae" | "kmz" | "3ds" | "usdz" | "dxf" | "dwg" | "pdf" | "ifc") => {
       const gen = doc.gen;
       if (kind === "skp") {
         // A read-only check should not reload the viewport or trigger a live export.
@@ -513,11 +514,15 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
       const cmd =
         kind === "stl"
           ? { cmd: "export_stl", path, scale: 1000, ...(only.length ? { only } : {}) }
-          : kind === "pdf"
+          : kind === "blend"
+            ? { cmd: "export_blend", path, ...(savedBlenderPath() ? { blender: savedBlenderPath() } : {}) }
+            : kind === "pdf"
             ? { cmd: "export_pdf", path, width: 2400, height: 1500, camera: api.current!.camera(), title: base }
             : { cmd: `export_${kind}`, path, ...(only.length ? { only } : {}) };
+      if (kind === "blend") say("Building the .blend in Blender…");
       const r = await run(cmd);
       if (!r.ok) return;
+      if (kind === "blend") return say(`Exported ${path.split("/").pop()}: ${r.objects} objects, ${r.shared_meshes} shared component mesh${r.shared_meshes === 1 ? "" : "es"}, ${r.collections} tag collection${r.collections === 1 ? "" : "s"}${holesLeft(r)}`);
       // a 3MF that is not solid still opens in a slicer but prints badly: say so, and where to look
       if (kind === "obj" && isStagedPath(path) && (typeof r.mtl === "string" || (typeof r.images === "number" && r.images > 0))) say(`Exported ${path.split("/").pop()}, but its .mtl and pictures stayed inside the app. Export GLB to keep the pictures in one file.${holesLeft(r)}`, true);
       else if (kind === "3mf" && r.solid === false) say(`Exported ${path.split("/").pop()}, but the model is not solid. Tools > Print check says what to fix.${holesLeft(r)}`, true);
